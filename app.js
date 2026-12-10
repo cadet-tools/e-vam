@@ -1,5 +1,5 @@
 'use strict';
-const evamAppRelease='5.1.28';
+const evamAppRelease='5.1.30';
 const evamPageRelease=document.querySelector('meta[name="evam-release"]')?.content;
 if(evamPageRelease!==evamAppRelease){
   const recovery=new URL(location.href);
@@ -769,7 +769,7 @@ function overview(){
     <div class="stats">${stats.map(([label,value,description])=>`<div class="stat"><small>${label}</small><div class="value">${value}</div><small>${description}</small></div>`).join('')}</div>
     <div class="layout overview-layout">
       ${folded('overview-blocks','panel','<span class="fold-heading">Mācību bloku pārskats</span>',
-        `<div class="fold-actions"><button class="ghost" data-page="blocks">Sadalīt blokus</button></div><div class="overview-cards">${blockCards}</div>`)}
+        `<div class="fold-actions"><button class="ghost" data-page="blocks">Sadalīt blokus</button></div><div class="overview-block-list">${blockCards}</div>`)}
       ${folded('overview-workload','panel','<span class="fold-heading">Instruktoru noslodze</span>',
         `<div class="overview-cards">${instructorCards}</div>`)}
     </div>`;

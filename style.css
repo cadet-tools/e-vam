@@ -2011,6 +2011,11 @@ body:has(.startup-screen:not([hidden])) > :is(#loginScreen, #appShell) {
   display: none;
 }
 
+.overview-block-list {
+  display: grid;
+  gap: 8px;
+}
+
 .overview-topic-card {
   display: block;
 }
@@ -2032,11 +2037,26 @@ body:has(.startup-screen:not([hidden])) > :is(#loginScreen, #appShell) {
 
 .overview-topic-list button {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
+  justify-items: start;
   gap: 4px;
   width: 100%;
   padding: 8px;
   text-align: start;
   overflow-wrap: anywhere;
+}
+
+@media (min-width: 1000px) {
+  .overview-topic-summary {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(9rem, 0.6fr);
+    gap: 16px;
+    align-items: center;
+  }
+
+  .overview-topic-summary .overview-card-progress {
+    margin-top: 0;
+  }
 }
 
 .tool-option-group.tool-block-options {

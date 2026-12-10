@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#101a27"/>
+  <g id="mark">
+    <g fill="none" stroke="#f7fafc" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M206 129h-20a24 24 0 0 0-24 24v132a24 24 0 0 0 24 24h140a24 24 0 0 0 24-24V153a24 24 0 0 0-24-24h-20"/>
+      <path d="M270 176h48m-48 38h48m-48 38h48"/>
+    </g>
+    <path d="M233 111a23 23 0 0 1 46 0h19a9 9 0 0 1 9 9v20a9 9 0 0 1-9 9h-84a9 9 0 0 1-9-9v-20a9 9 0 0 1 9-9zm23 10a10 10 0 1 0 0-20 10 10 0 0 0 0 20z" fill="#f7fafc" fill-rule="evenodd"/>
+    <path d="m193 176 9 9 20-20m-29 49 9 9 20-20m-29 49 9 9 20-20" fill="none" stroke="#89ef9b" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+    <g fill="#f7fafc">
+      <path d="M117 343h48v12h-35v12h30v12h-30v14h35v12h-48zM174 368h24v12h-24z"/>
+      <path d="M203 343h14l16 44 16-44h14l-24 62h-13zM279 343h14l24 62h-14l-5-14h-24l-5 14h-14zm7 16-8 21h16z" fill-rule="evenodd"/>
+      <path d="M326 343h14l20 30 20-30h14v62h-13v-41l-20 29h-2l-20-29v41h-13z"/>
+    </g>
+    <path d="M203 425h106" fill="none" stroke="#89ef9b" stroke-width="8" stroke-linecap="round"/>
+  </g>
+</svg>

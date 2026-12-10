@@ -1,7 +1,7 @@
 'use strict';
 const C=window.EVAM_BOOT.course, PEOPLE=window.EVAM_BOOT.users.map(u=>u.name), K={T:'Teorija / ieraksts',P:'Prakse',PS:'Prakse + paškontrole',K:'Konsultācija + pārbaudes darbs',ALL:'Prakse + paškontrole + konsultācija + pārbaude'}, STATES=['Nav sākts','Procesā','Ieraksts gatavs','Pabeigts'], $=id=>document.getElementById(id), E=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), blockKeys=Object.keys(C.blocks), rowBy=id=>C.rows.find(x=>x.id===Number(id)), theories=C.rows.filter(r=>r.kind==='T'), endpoint=window.EVAM_CONFIG.url.trim();
 const boot=window.EVAM_BOOT;
-let S=boot.state, rev=boot.rev, auth=boot.user, online=true,busy=false,reading=false,page='overview',filterMonth='',filterBlock='',filterPerson='',filterKind='',query='',calendarMonth='Decembris',calendarPerson='',personalMonth='',profilePerson='',filterTopic='';
+let S=boot.state, rev=boot.rev, auth=boot.user, online=true,busy=false,reading=false,page='overview',filterMonth='',filterBlock='',recordBlock='',filterPerson='',filterKind='',query='',calendarMonth='Decembris',calendarPerson='',personalMonth='',profilePerson='',filterTopic='';
 const monthNow=new Date().toLocaleString('lv-LV',{month:'long'});const defaultMonth=C.months.find(m=>m.toLocaleLowerCase('lv-LV')===monthNow.toLocaleLowerCase('lv-LV'))||C.months[0];filterMonth=defaultMonth;personalMonth=defaultMonth;calendarMonth=defaultMonth;
 const users=boot.users;
 const rowTopics=r=>S.rowTopics?.[r.id]??r.topics;
@@ -25,17 +25,125 @@ const topicsFor=r=>rowTopics(r).length?rowTopics(r):C.blocks[r.block].topics.map
 const topicTitle=t=>Object.values(C.blocks).flatMap(b=>b.topics).find(a=>a.id===t)?.name||t;
 const topicRecords=(r,t)=>recordsFor(t);
 const scheduleDate=s=>{if(!s.date)return 'Datums un laiks nav noteikts';const d=new Date(s.date+'Z');return Number.isNaN(d.getTime())?s.date:d.toLocaleString('lv-LV',{timeZone:'UTC',day:'2-digit',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'})};
+function instructorChecks(selected,className){
+  const checks=PEOPLE.map(n=>`<label class="checkline"><input type="checkbox" class="${className}" value="${E(n)}" ${selected.includes(n)?'checked':''}> ${E(n)}</label>`).join('');
+  return `${PEOPLE.length>1?'<label class="checkline"><input type="checkbox" data-all-instructors> Visi instruktori</label>':''}<div class="checks">${checks}</div>`;
+}
+function bindAllInstructors(form,className){
+  const all=form.querySelector('[data-all-instructors]');
+  if(!all)return;
+  const checks=[...form.querySelectorAll('.'+className)];
+  function update(){
+    all.checked=checks.every(input=>input.checked);
+    all.indeterminate=!all.checked&&checks.some(input=>input.checked);
+  }
+  all.onchange=()=>{
+    for(const input of checks)input.checked=all.checked;
+    update();
+  };
+  checks.forEach(input=>input.addEventListener('change',update));
+  update();
+}
 const instructorChips=ps=>ps.length?`<div class="personchips">${ps.map(n=>`<span class="personchip">${E(n)}</span>`).join('')}</div>`:'<small class="unassigned">Instruktors nav noteikts</small>';
 const effective=s=>s.external||s.person;
 const recLinks=r=>recordLinks(recs(r));
-const recordLinks=items=>items.map((a,i)=>`<div class="recordlink"><div class="grow"><b>${E(a.title)}</b><small>Vadīja: ${E(a.people.join(', ')||'nav norādīts')}</small>${a.topics?.length?`<small>Apakštēmas: ${E(a.topics.join(', '))}</small>`:''}${a.review?'<small>Jāpārbauda apakštēmu piesaiste</small>':''}</div>${safeLink(a.url)?`<a class="button ghost recording-link" href="${E(a.url)}" target="_blank" rel="noopener noreferrer">▶ Ieraksts ${i+1} · Atvērt saiti ↗</a>`:''}</div>`).join('');
+const recordLinks=(items,editable=false)=>items.map((a,i)=>`<div class="recordlink"><div class="grow"><b>${E(a.title)}</b><small>Vadīja: ${E(a.people.join(', ')||'nav norādīts')}</small>${a.topics?.length?`<small>Apakštēmas: ${E(a.topics.join(', '))}</small>`:''}${a.review?'<small>Jāpārbauda apakštēmu piesaiste</small>':''}</div>${editable||safeLink(a.url)?`<div class="record-actions">${safeLink(a.url)?`<a class="button ghost recording-link" href="${E(a.url)}" target="_blank" rel="noopener noreferrer" aria-label="Atvērt ierakstu ${i+1}: ${E(a.title)}">▶ Atvērt ↗</a>`:''}${editable?`<button class="ghost" data-record-edit="${E(a.id)}" aria-label="Labot ierakstu: ${E(a.title)}">Labot</button>`:''}</div>`:''}</div>`).join('');
 const status=r=>S.lessons[r.id]?.status||'Nav sākts';
 const isDone=r=>['Ieraksts gatavs','Pabeigts'].includes(status(r));
 const opts=(items,v,placeholder='')=>`${placeholder?`<option value="">${E(placeholder)}</option>`:''}${items.map(x=>{let [val,txt]=Array.isArray(x)?x:[x,x];return `<option value="${E(val)}" ${String(v)===String(val)?'selected':''}>${E(txt)}</option>`}).join('')}`;
 const icon=(d)=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
-const pages=[['overview','Pārskats','M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z'],['plan','Tematiskais plāns','M4 5h16v15H4z M4 10h16 M9 5v15 M15 5v15'],['blocks','Tēmas un instruktori','M3 5h7l2 2h9v13H3z'],['records','Ierakstu uzskaite','M3 5h13v14H3z M16 9l5-3v12l-5-3'],['calendar','Nodarbību grafiks','M4 5h16v15H4z M8 3v4 M16 3v4 M4 10h16'],['mine','Mans grafiks','M4 5h16v15H4z M8 3v4 M16 3v4 M4 10h16 M8 15l2 2 4-4'],['users','Lietotāji','M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8a4 4 0 0 0 0 8 M17 11a4 4 0 0 0 0-8'],['log','Izmaiņu vēsture','M3 12a9 9 0 1 0 3-7 M3 4v6h6 M12 7v5l4 2']];
+const pages=[['overview','Pārskats','M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z'],['plan','Tematiskais plāns','M4 5h16v15H4z M4 10h16 M9 5v15 M15 5v15'],['blocks','Tēmas un instruktori','M3 5h7l2 2h9v13H3z'],['records','Ierakstu uzskaite','M3 5h13v14H3z M16 9l5-3v12l-5-3'],['calendar','Nodarbību grafiks','M4 5h16v15H4z M8 3v4 M16 3v4 M4 10h16'],['tasks','Mani uzdevumi','M4 6l2 2 4-4 M12 6h8 M4 12l2 2 4-4 M12 12h8 M4 18l2 2 4-4 M12 18h8'],['mine','Mans grafiks','M4 5h16v15H4z M8 3v4 M16 3v4 M4 10h16 M8 15l2 2 4-4'],['users','Lietotāji','M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8a4 4 0 0 0 0 8 M17 11a4 4 0 0 0 0-8'],['settings','Iestatījumi','M4 6h16 M4 12h16 M4 18h16 M8 4v4 M16 10v4 M10 16v4'],['log','Izmaiņu vēsture','M3 12a9 9 0 1 0 3-7 M3 4v6h6 M12 7v5l4 2']];
 function toast(t){$('toast').textContent=t;$('toast').classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').classList.remove('show'),4000)}
-function modal(title,body){$('modalTitle').textContent=title;$('modalBody').innerHTML=body;if(!$('modal').open)$('modal').showModal()}
+const toolDialog=$('toolDialog');
+function openTool(title,body){
+  $('toolTitle').textContent=title;
+  $('toolBody').innerHTML=body;
+  toolDialog.returnValue='';
+  toolDialog.showModal();
+}
+toolDialog.addEventListener('close',()=>{if(renderPending)safeRender()});
+
+function confirmRemoval(title,message){
+  openTool(title,`<p class="tool-description">${E(message)}</p>
+    <div class="slide-confirm">
+      <span aria-hidden="true">Velc līdz galam, lai apstiprinātu</span>
+      <input id="confirmSlider" type="range" min="0" max="100" step="1" value="0"
+        aria-label="Apstiprināt dzēšanu" aria-describedby="slideHelp">
+      <span id="slideHelp" class="visually-hidden">Ar tastatūru nospied End vai virzi slīdni līdz galam ar bultiņām.</span>
+    </div>
+    <button class="ghost tool-cancel" type="button" id="cancelRemoval" autofocus>Atcelt</button>`);
+  const slider=$('confirmSlider');
+  slider.addEventListener('pointerdown',event=>{
+    const rect=slider.getBoundingClientRect();
+    const thumb=rect.left+22+(rect.width-44)*Number(slider.value)/100;
+    if(Math.abs(event.clientX-thumb)>24)event.preventDefault();
+  });
+  slider.addEventListener('change',()=>{
+    if(slider.value===slider.max)toolDialog.close('confirmed');
+  });
+  slider.addEventListener('pointerup',()=>requestAnimationFrame(()=>{
+    if(toolDialog.open&&slider.isConnected&&slider.value!==slider.max)slider.value=slider.min;
+  }));
+  $('cancelRemoval').onclick=()=>toolDialog.close();
+  return new Promise(resolve=>toolDialog.addEventListener('close',()=>resolve(toolDialog.returnValue==='confirmed'),{once:true}));
+}
+
+function styleSelects(root){
+  for(const select of root.querySelectorAll('select:not([multiple])')){
+    if(select.hidden)continue;
+    const label=select.getAttribute('aria-label')||[...select.labels].map(el=>
+      [...el.childNodes].filter(node=>node.nodeType===Node.TEXT_NODE).map(node=>node.textContent.trim()).join(' ')
+    ).join(' ').trim()||'Izvēlies vērtību';
+    const button=document.createElement('button');
+    button.type='button';
+    button.className='tool-select';
+    button.setAttribute('aria-haspopup','dialog');
+    button.setAttribute('aria-controls','toolDialog');
+    const sync=()=>{
+      button.textContent=select.selectedOptions[0]?.textContent||'Izvēlies';
+      button.setAttribute('aria-label',`${label}: ${button.textContent}`);
+      button.disabled=select.disabled;
+    };
+    select.hidden=true;
+    select.after(button);
+    select.addEventListener('change',sync);
+    sync();
+    button.onclick=()=>{
+      let index=0;
+      const options=[...select.children].map(node=>{
+        const option=el=>{
+          const i=index++;
+          return `<button type="button" class="tool-option" data-option="${i}" aria-pressed="${el.selected}"
+            ${el.disabled||node.disabled?'disabled':''}>${E(el.textContent)}</button>`;
+        };
+        return node.tagName==='OPTGROUP'
+          ?`<div class="tool-option-group" role="group" aria-label="${E(node.label)}"><small>${E(node.label)}</small>${[...node.children].map(option).join('')}</div>`
+          :option(node);
+      }).join('');
+      openTool(label,`<div class="tool-options">${options}</div><button type="button" class="ghost tool-cancel">Atcelt</button>`);
+      const choices=[...$('toolBody').querySelectorAll('button[data-option]:enabled')];
+      const selected=choices.find(item=>Number(item.dataset.option)===select.selectedIndex);
+      (selected||choices[0])?.focus();
+      for(const choice of choices)choice.onclick=()=>{
+        const next=Number(choice.dataset.option);
+        toolDialog.close();
+        if(next===select.selectedIndex)return;
+        select.selectedIndex=next;
+        select.dispatchEvent(new Event('change',{bubbles:true}));
+      };
+      $('toolBody').querySelector('.tool-options').onkeydown=event=>{
+        const current=choices.indexOf(document.activeElement);
+        const next={ArrowDown:current+1,ArrowUp:current-1,Home:0,End:choices.length-1}[event.key];
+        if(next===undefined)return;
+        event.preventDefault();
+        choices[Math.max(0,Math.min(next,choices.length-1))]?.focus();
+      };
+      $('toolBody').querySelector('.tool-cancel').onclick=()=>toolDialog.close();
+    };
+  }
+}
+
+function modal(title,body){$('modalTitle').textContent=title;$('modalBody').innerHTML=body;styleSelects($('modalBody'));if(!$('modal').open)$('modal').showModal()}
 function closeModal(){if($('modal').open)$('modal').close()}
 async function api(action,extra={}){return window.EVAM_request(action,extra)}
 let confirmed=JSON.parse(JSON.stringify(S)),queue=[],paused='',retryTimer=null;
@@ -45,39 +153,384 @@ const eq=(a,b)=>JSON.stringify(norm(a))===JSON.stringify(norm(b));
 const mapFields=['owners','topicOwners','blockNotes','lessons','recordLibrary','topicStates','rowTopics'];
 function diff(a,b){const changes=[];for(const f of [...mapFields,'slots']){const aa=f==='slots'?Object.fromEntries(a.slots.map(v=>[v.id,v])):a[f]||{},bb=f==='slots'?Object.fromEntries(b.slots.map(v=>[v.id,v])):b[f]||{};for(const k of new Set([...Object.keys(aa),...Object.keys(bb)])){if(!eq(aa[k],bb[k]))changes.push({f,k,before:aa[k],after:bb[k]})}}return changes}
 function apply(base,changes,strict=false){const d=clone(base);for(const {f,k,before,after} of changes){const actual=f==='slots'?d.slots.find(v=>v.id===k):d[f]?.[k];if(strict&&!eq(actual,before)&&!eq(actual,after))return null;if(f==='slots'){const i=d.slots.findIndex(v=>v.id===k);if(after===undefined){if(i>=0)d.slots.splice(i,1)}else if(i>=0)d.slots[i]=clone(after);else d.slots.push(clone(after));}else{d[f]??={};if(after===undefined)delete d[f][k];else d[f][k]=clone(after)}}return d}
-function paintSync(){const el=$('connection');el.textContent=paused?'⚠ Nav apstiprināts':queue.length?`↻ Gaida sinhronizāciju (${queue.length})`:online?'● Sinhronizēts':'○ Nav pieslēguma';el.classList.toggle('online',online&&!queue.length&&!paused);const b=$('banner');b.innerHTML=paused?`<div class="notice sync-notice"><b>Izmaiņas vēl nav saglabātas serverī.</b> ${E(paused)}<div class="actions"><button id="retrySync">Mēģināt vēlreiz</button><button class="ghost" id="discardSync">Atmest nesaglabātās izmaiņas</button></div></div>`:queue.length?'<div class="notice sync-notice">Izmaiņas redzamas šajā ierīcē. Tās tiek nosūtītas serverim; vari turpināt darbu.</div>':!online?'<div class="notice">Nav savienojuma. Vari turpināt darbu; izmaiņas tiks nosūtītas pēc savienojuma atjaunošanās.</div>':'';if($('retrySync'))$('retrySync').onclick=()=>{paused='';paintSync();flush()};if($('discardSync'))$('discardSync').onclick=async()=>{if(busy||!confirm('Atmest visas vēl neapstiprinātās izmaiņas?'))return;queue=[];paused='';S=clone(confirmed);render();await refresh()}}
+function paintSync(){const el=$('connection');el.textContent=paused?'⚠ Nav apstiprināts':queue.length?`↻ Gaida sinhronizāciju (${queue.length})`:online?'● Sinhronizēts':'○ Nav pieslēguma';el.classList.toggle('online',online&&!queue.length&&!paused);const b=$('banner');b.innerHTML=paused?`<div class="notice sync-notice"><b>Izmaiņas vēl nav saglabātas serverī.</b> ${E(paused)}<div class="actions"><button id="retrySync">Mēģināt vēlreiz</button><button class="ghost" id="discardSync">Atmest nesaglabātās izmaiņas</button></div></div>`:queue.length?'<div class="notice sync-notice">Izmaiņas redzamas šajā ierīcē. Tās tiek nosūtītas serverim; vari turpināt darbu.</div>':!online?'<div class="notice">Nav savienojuma. Vari turpināt darbu; izmaiņas tiks nosūtītas pēc savienojuma atjaunošanās.</div>':'';if($('retrySync'))$('retrySync').onclick=()=>{paused='';paintSync();flush()};if($('discardSync'))$('discardSync').onclick=async()=>{if(busy||!await confirmRemoval('Atmest izmaiņas?','Nesaglabātās izmaiņas tiks atmestas.')||busy)return;queue=[];paused='';S=clone(confirmed);render();await refresh()}}
 function rebuild(){S=queue.reduce((d,q)=>apply(d,q),clone(confirmed));}
-function safeRender(){if($('modal').open||document.activeElement?.matches('input,textarea,select'))paintSync();else render()}
-async function refresh(silent=false){if(!auth||busy||queue.length||reading||$('modal').open||document.hidden||document.activeElement?.matches('input,textarea,select'))return;reading=true;try{const x=await api('read',{schema:5,rev});if(x.code==='AUTH'){window.EVAM_expire();return}if(!x.ok)throw Error(x.error);online=true;if(!busy&&!queue.length&&x.state&&x.rev>=rev){confirmed=x.state;rev=x.rev;rebuild();safeRender()}else paintSync()}catch(e){online=false;paintSync();if(!silent)toast('Sinhronizācija neizdevās: '+e.message)}finally{reading=false;if(queue.length)flush()}}
+let renderPending=false;
+function safeRender(){
+  if(editing()){
+    renderPending=true;
+    paintSync();
+  }else render();
+}
+$('modal').addEventListener('close',()=>{if(renderPending)safeRender()});
+document.addEventListener('focusout',()=>{
+  if(renderPending)setTimeout(()=>{if(renderPending&&!editing())render()},200);
+});
+const editing=()=>$('modal').open||toolDialog.open||$('profilePassword')?.open||document.activeElement?.matches('input,textarea,select');
+async function refresh(silent=false){if(!auth||busy||queue.length||reading||editing()||document.hidden)return;reading=true;try{const x=await api('read',{schema:5,rev});if(x.code==='AUTH'){window.EVAM_expire();return}if(!x.ok)throw Error(x.error);online=true;if(!busy&&!queue.length&&!editing()&&x.state&&x.rev>rev){confirmed=x.state;rev=x.rev;rebuild();safeRender()}else paintSync()}catch(e){online=false;paintSync();if(!silent)toast('Sinhronizācija neizdevās: '+e.message)}finally{reading=false;if(queue.length)flush()}}
 function change(mut,msg){try{const draft=clone(S);mut(draft);const q=diff(S,draft);if(!q.length)return true;queue.push(q);S=draft;render();toast('Izmaiņas pieņemtas · gaida serveri');flush();return true}catch(e){toast(e.message);return false}}
 async function flush(){if(busy||reading||paused||!queue.length)return;busy=true;clearTimeout(retryTimer);let retry=false;try{let attempts=0;while(queue.length){const q=queue[0],draft=apply(confirmed,q,true);if(!draft){paused='Kolēģis ir mainījis to pašu informāciju. Pārskati datus; nesaglabātās izmaiņas netiks pārrakstītas automātiski.';break}delete draft.log;delete draft.meta;const x=await api('save',{schema:5,rev,state:draft});if(x.code==='AUTH'){paused='Sesija beigusies. Nepieciešama atkārtota pieslēgšanās. Pirms aizvēršanas pieraksti nesaglabātās izmaiņas.';break}if(x.code==='BUSY')throw Error(x.error);if(x.conflict){confirmed=x.state;rev=x.rev;rebuild();if(++attempts>=5){paused='Vienlaikus notiek citas izmaiņas. Mēģini vēlreiz.';break}continue}if(!x.ok){paused=x.error||'Serveris noraidīja izmaiņas.';break}confirmed=x.state;rev=x.rev;queue.shift();rebuild();online=true;attempts=0;}if(!queue.length)toast('Saglabāts visiem instruktoriem')}catch(e){online=false;retry=true;paused='Savienojums neizdevās. Automātiski mēģinās vēlreiz.'}finally{busy=false;safeRender();if(retry)retryTimer=setTimeout(()=>{if(paused.startsWith('Savienojums')){paused='';paintSync();flush()}},5000)}}
 window.addEventListener('beforeunload',e=>{if(queue.length){e.preventDefault();e.returnValue=''}});window.addEventListener('online',()=>{if(paused.startsWith('Savienojums'))paused='';flush()});
-function login(){modal('Mans profils',`<p><b>${E(auth.name)}</b></p><p>Darba e-pasts: ${E(auth.email)} · Instruktors</p><div class="profile-actions"><button id="profileSchedule" class="primary">Mans grafiks</button><button id="profileChange" class="ghost">Mainīt paroli</button><button id="logout" class="ghost">Izrakstīties</button></div>`);$('logout').onclick=async()=>{if(queue.length){toast('Vispirms pabeidz sinhronizāciju vai apstiprini nesaglabāto izmaiņu atmešanu.');return}if(busy)return;const b=$('logout');b.disabled=true;await window.EVAM_logout()};$('profileChange').onclick=profileChange;$('profileSchedule').onclick=()=>{closeModal();openProfileSchedule(auth.name)}}
-function profileChange(){modal('Mainīt paroli',`<form id="profilePasswordForm"><label class="field">Pašreizējā parole<input id="oldProfilePassword" type="password" autocomplete="current-password" maxlength="200" required></label><label class="field">Jaunā parole<input id="newProfilePassword" type="password" autocomplete="new-password" minlength="14" maxlength="128" required></label><label class="field">Atkārto jauno paroli<input id="confirmProfilePassword" type="password" autocomplete="new-password" minlength="14" maxlength="128" required></label><p class="auth-hint">Vismaz 14 rakstzīmes. Neizmanto sava darba e-pasta paroli. Pēc maiņas visas sesijas tiks slēgtas.</p><div id="profilePasswordMessage" role="status" class="auth-hint"></div><button id="profilePasswordSubmit" class="primary" type="submit">Saglabāt jauno paroli</button></form>`);$('profilePasswordForm').onsubmit=async e=>{e.preventDefault();if(queue.length){toast('Vispirms pabeidz datu sinhronizāciju.');return}if(busy)return;const np=$('newProfilePassword').value;if(np!==$('confirmProfilePassword').value){$('profilePasswordMessage').textContent='Paroles nesakrīt.';return}busy=true;$('profilePasswordSubmit').disabled=true;try{const x=await api('changeSelf',{password:$('oldProfilePassword').value,newPassword:np});if(x.code==='AUTH'){window.EVAM_expire();return}if(!x.ok)throw Error(x.error);alert('Parole nomainīta. Pieslēdzies ar jauno paroli.');window.EVAM_expire()}catch(e){const msg=$('profilePasswordMessage');if(msg)msg.textContent=e.message}finally{busy=false;const b=$('profilePasswordSubmit');if(b)b.disabled=false}}}
-$('account').onclick=login;
+function accountSettings(){
+  return `<section class="panel account-panel">
+    <div class="sectionhead">
+      <div class="user-card-head">
+        <span class="user-avatar" aria-hidden="true">${E(initials(auth.name))}</span>
+        <div><h2>${E(auth.name)}</h2><p>${E(auth.email)}</p></div>
+      </div>
+      <div class="actions">
+        <button type="button" class="ghost" data-page="mine">Mans grafiks</button>
+        <button type="button" class="ghost" id="logout">Izrakstīties</button>
+      </div>
+    </div>
+    <details id="profilePassword" class="fold-section">
+      <summary class="fold-summary">Mainīt paroli</summary>
+      <form id="profilePasswordForm">
+        <label class="field">Pašreizējā parole<input id="oldProfilePassword" type="password" autocomplete="current-password" maxlength="200" required></label>
+        <label class="field">Jaunā parole<input id="newProfilePassword" type="password" autocomplete="new-password" minlength="14" maxlength="128" required></label>
+        <label class="field">Atkārto jauno paroli<input id="confirmProfilePassword" type="password" autocomplete="new-password" minlength="14" maxlength="128" required></label>
+        <p class="auth-hint">Vismaz 14 rakstzīmes. Pēc maiņas visas sesijas tiks slēgtas.</p>
+        <p id="profilePasswordMessage" role="status" class="auth-hint"></p>
+        <div class="actions"><button id="profilePasswordSubmit" class="primary" type="submit">Saglabāt jauno paroli</button>
+        <button id="cancelPassword" class="ghost" type="button">Atcelt</button></div>
+      </form>
+    </details>
+  </section>`;
+}
+
+function bindAccountSettings(){
+  const form=$('profilePasswordForm');
+  if(!form)return;
+  const details=$('profilePassword');
+  const submit=$('profilePasswordSubmit');
+  const cancel=$('cancelPassword');
+  const message=$('profilePasswordMessage');
+  $('logout').onclick=async event=>{
+    if(queue.length){
+      toast('Vispirms pabeidz sinhronizāciju vai apstiprini nesaglabāto izmaiņu atmešanu.');
+      return;
+    }
+    if(busy)return;
+    event.currentTarget.disabled=true;
+    await window.EVAM_logout();
+  };
+  cancel.onclick=()=>{
+    form.reset();
+    message.textContent='';
+    details.open=false;
+    details.querySelector('summary').focus();
+  };
+  details.addEventListener('toggle',()=>{if(!details.open&&renderPending)safeRender()});
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if(queue.length){
+      message.textContent='Vispirms pabeidz datu sinhronizāciju.';
+      return;
+    }
+    if(busy)return;
+    const newPassword=$('newProfilePassword').value;
+    if(newPassword!==$('confirmProfilePassword').value){
+      message.textContent='Paroles nesakrīt.';
+      return;
+    }
+    message.textContent='';
+    busy=true;
+    submit.disabled=cancel.disabled=true;
+    try{
+      const result=await api('changeSelf',{password:$('oldProfilePassword').value,newPassword});
+      if(result.code==='AUTH'){window.EVAM_expire();return}
+      if(!result.ok)throw Error(result.error);
+      window.EVAM_expire('Parole nomainīta. Pieslēdzies ar jauno paroli.');
+    }catch(error){
+      message.textContent=error.message;
+    }finally{
+      busy=false;
+      submit.disabled=cancel.disabled=false;
+      if(queue.length)flush();
+    }
+  };
+}
+
+$('account').onclick=()=>navigate('settings');
+const navCollapse=$('collapseNav');
+function setCompactNavigation(compact){
+  $('appShell').classList.toggle('compact-nav',compact);
+  navCollapse.setAttribute('aria-expanded',String(!compact));
+  const label=compact?'Izvērst navigāciju':'Sakļaut navigāciju';
+  navCollapse.setAttribute('aria-label',label);
+  navCollapse.title=label;
+}
+try{setCompactNavigation(localStorage.getItem('evam-compact-nav')==='true')}catch{}
+navCollapse.onclick=()=>{
+  const compact=navCollapse.getAttribute('aria-expanded')==='true';
+  setCompactNavigation(compact);
+  try{localStorage.setItem('evam-compact-nav',String(compact))}catch{}
+};
+
+function settings(){
+  const titles={mode:'Dizaina režīms',background:'Fona raksts',density:'Izkārtojums'};
+  const options=key=>`<fieldset><legend>${titles[key]}</legend><div class="appearance-options">
+    ${window.EVAM_appearance.choices[key].map(([value,label])=>`<button class="ghost" type="button" aria-pressed="false"
+      data-appearance-key="${key}" data-appearance-value="${value}">${label}</button>`).join('')}
+    </div></fieldset>`;
+  return `<div class="settings-layout">${accountSettings()}<div class="panel appearance-panel">
+    <div class="sectionhead"><div><h2>Izskats</h2><p>Izvēles saglabājas šajā pārlūkā.</p></div>
+    <button class="ghost" id="resetAppearance">Atjaunot noklusējumu</button></div>
+    <div class="appearance-grid">
+      ${options('mode')}
+      <fieldset><legend>Krāsas</legend><div class="appearance-colors">
+        <label for="accentColor">Akcenta krāsa</label>
+        <div class="appearance-color"><input id="accentColor" type="color" data-appearance-color="accent"><output for="accentColor"></output></div>
+        <label for="blockColor">Bloku fona tonis</label>
+        <div class="appearance-color"><input id="blockColor" type="color" data-appearance-color="blockColor"><output for="blockColor"></output></div>
+      </div></fieldset>
+      ${options('background')}
+      ${options('density')}
+    </div>
+  </div></div>`;
+}
+
 function closeNav(){document.querySelector('.sidebar').classList.remove('nav-open');$('navToggle').setAttribute('aria-expanded','false')}
 function navigate(p){closeNav();if(p==='mine')profilePerson=auth.name;page=p;render();window.scrollTo(0,0)}
 function openProfileSchedule(n){closeNav();profilePerson=n;personalMonth=matchMedia('(max-width:760px)').matches?filterMonth:'';page='mine';render();window.scrollTo(0,0)}
 $('navToggle').onclick=()=>{const open=document.querySelector('.sidebar').classList.toggle('nav-open');$('navToggle').setAttribute('aria-expanded',String(open))};document.addEventListener('keydown',e=>{if(e.key==='Escape')closeNav()});
-function render(){document.body.dataset.page=page;$('navCurrent').textContent=pages.find(x=>x[0]===page)[1];const done=allTopics.filter(t=>tDone(t.id)).length;$('nav').innerHTML=pages.map(([id,n,d])=>`<button data-page="${id}" ${page===id?'aria-current="page"':''} class="${page===id?'active':''}">${icon(d)}${n}</button>`).join('');$('heading').textContent=page==='mine'&&profilePerson&&profilePerson!==auth.name?'Instruktora grafiks':pages.find(x=>x[0]===page)[1];$('account').textContent=auth.name;paintSync();
-$('view').innerHTML=({overview,plan,blocks,records,calendar,mine:personalSchedule,log,users:usersPage})[page]();document.querySelectorAll('button[data-page]').forEach(x=>x.onclick=()=>navigate(x.dataset.page));bind()}
-function overview(){let done=allTopics.filter(t=>tDone(t.id)).length;return `<div class="hero"><div><div class="eyebrow">KOPĪGS PLĀNS · VIENS SATURS</div><h2>E-VAM mācību procesa koordinēšana</h2><p>Tematu atbildība, nodarbību ieraksti un aizvietošana vienuviet.</p></div><button class="primary" data-page="plan">Atvērt plānu →</button></div><div class="stats">${[['Mācību stundas',C.rows.length,'Sākotnējais apjoms'],['Apakštēmas',allTopics.length,'Unikāli temati'],['Temati ar gatavības atzīmi',done+' / '+allTopics.length,'Ierakstu gatavība'],['Sadalītie 3. moduļa bloki',blockKeys.filter(b=>b.startsWith('3.')&&C.blocks[b].topics.every(t=>topicPeople(b,t.id).length)).length+' / 6','Visas apakštēmas sadalītas']].map(([a,b,c])=>`<div class="stat"><small>${a}</small><div class="value">${b}</div><small>${c}</small></div>`).join('')}</div><div class="layout"><div class="panel"><div class="sectionhead"><h2>Mācību bloku pārskats</h2><button class="ghost" data-page="blocks">Sadalīt blokus</button></div>${blockKeys.map(b=>{let rs=C.blocks[b].topics,n=rs.filter(t=>tDone(t.id)).length;return `<div class="blockrow"><span class="blockcode">${b}.</span><div class="grow"><h3>${E(C.blocks[b].name)}</h3><small>${E(blockPeople(b).join(', ')||'Atbildīgie nav noteikti')} · ${n}/${rs.length} apakštēmas</small><div class="progress"><i style="width:${100*n/rs.length}%"></i></div></div></div>`}).join('')}</div><div><div class="panel"><h2>Instruktoru noslodze</h2>${PEOPLE.map(p=>{let n=allTopics.filter(t=>topicPeople(t.block,t.id).includes(p)).length;return `<div class="blockrow"><div class="grow"><h3>${p}</h3><small>${E(blockKeys.filter(b=>blockPeople(b).includes(p)).join(', ')||'Nav piešķirtu bloku')}</small><div class="progress"><i style="width:${n/allTopics.length*100}%"></i></div></div><b>${n}</b></div>`}).join('')}</div><div class="panel"><h2>Jau zināmais</h2>${Object.entries(S.blockNotes).map(([b,n])=>`<div class="blockrow"><span class="blockcode">${E(b)}</span><small>${E(n)}</small></div>`).join('')}</div></div></div>`}
-function plan(){const ms=C.months.filter(m=>!filterMonth||m===filterMonth),mi=C.months.indexOf(filterMonth);return `<div class="panel"><div class="sectionhead"><div><h2>Kalendārais tematiskais plāns</h2><p>56 stundas · apakštēmas, vadītāji, statuss un ieraksti vienuviet.</p></div><button id="csv">↓ Eksportēt CSV</button></div><div class="month-navigation" aria-label="Mēnešu navigācija"><div class="month-control-head"><button class="ghost month-arrow" id="prevMonth" ${mi<=0?'disabled':''} aria-label="Iepriekšējais mēnesis">‹ <span>Iepriekšējais</span></button><div class="month-heading"><label for="fm">Rādīt mēnesi</label><select id="fm">${opts(C.months,filterMonth,'Visi mēneši')}</select><small>${mi<0?'Pilns mācību gads':`Mēnesis ${mi+1} no ${C.months.length}`}</small></div><button class="ghost month-arrow" id="nextMonth" ${mi===C.months.length-1?'disabled':''} aria-label="Nākamais mēnesis"><span>Nākamais</span> ›</button></div><div class="month-tabs" aria-label="Izvēlies mēnesi">${C.months.map(m=>`<button class="month-tab ${m===filterMonth?'selected':''}" data-plan-month="${E(m)}" aria-pressed="${m===filterMonth}">${E(m)}</button>`).join('')}<button class="month-tab ${!filterMonth?'selected':''}" data-plan-month="" aria-pressed="${!filterMonth}">Visi mēneši</button></div></div><div class="toolbar"><select id="fb" aria-label="Mācību bloks">${opts(blockKeys.map(b=>[b,`${b}. ${C.blocks[b].name}`]),filterBlock,'Visi bloki')}</select><select id="fk">${opts(Object.entries(K),filterKind,'Visi nodarbību veidi')}</select></div><div class="plan-legend"><span><i class="legend-dot theory"></i> Teorija / ieraksts</span><span><i class="legend-dot practice"></i> Prakse</span><span><i class="legend-dot check"></i> Pārbaude / konsultācija</span><span><i class="legend-dot completed"></i> Pabeigts</span></div><p class="plan-hint">Izvēlies mēnesi augstāk vai izmanto bultiņas. Visi mēneši tiek rādīti secīgi uz leju; nav jāritina uz sāniem.</p><div class="plan-scroll" tabindex="0" aria-label="Tematiskā plāna mēneši"><div class="plan-months">${ms.map(m=>`<section class="plan-month"><div class="month-title"><b>${E(m)}</b><small>8 mācību stundas</small></div>${C.rows.filter(r=>r.month===m).sort((a,b)=>a.number-b.number).map(r=>{if((filterBlock&&r.block!==filterBlock)||(filterKind&&r.kind!==filterKind))return `<div class="plan-cell muted-cell"><small>${r.number}. stunda · Filtrēts</small></div>`;return `<article class="plan-cell ${isDone(r)?'done-cell':''}" data-block-color="${r.block.replace('.','-')}" data-kind="${r.kind}"><div class="cell-top"><span class="blockcode">${r.block}.</span><small>${r.number}. stunda</small></div><div class="cell-topics">${rowTopics(r).length?rowTopics(r).map(t=>{const a=C.blocks[r.block].topics.find(x=>x.id===t);return `<div><b>${E(t)}.</b> ${E(a?.name||t)}${instructorChips(topicPeople(r.block,t))}</div>`}).join(''):`<b>${E(C.blocks[r.block].name)}</b>${instructorChips(rowPeople(r))}`}</div><div class="cell-bottom"><span class="pill lesson-kind" data-kind="${r.kind}">${E(K[r.kind])}</span><div class="cell-state"><span class="status-dot ${isDone(r)?'done':''}"></span>${E(status(r))}</div>${recs(r).length?`<small>▶ ${recs(r).length} saistīti ieraksti</small>`:''}${recLinks(r)}${updated('lesson:'+r.id)}<button class="ghost" data-edit="${r.id}">Labot stundu / tematus</button></div></article>`}).join('')}</section>`).join('')}</div></div></div>`}
-function blocks(){return `<div class="notice" style="margin-bottom:16px">Katru apakštēmu var piešķirt vienam vai vairākiem instruktoriem. Bloka noklusējums attiecas tikai uz apakštēmām, kurām vēl nav individuāla sadalījuma.</div><div class="cards">${blockKeys.map(b=>{let rs=C.rows.filter(r=>r.block===b),ts=C.blocks[b].topics;return `<article class="blockcard" data-block-color="${b.replace('.','-')}"><div class="sectionhead"><span class="blockcode">${b}.</span><span class="pill">${rs.length} st. · ${ts.filter(t=>topicPeople(b,t.id).length).length}/${ts.length} sadalītas apakštēmas</span></div><h2>${E(C.blocks[b].name)}</h2><label class="field">Bloka noklusējuma instruktors<select data-owner="${b}">${opts(PEOPLE,S.owners[b],'Nav noteikts')}</select>${updated('owner:'+b)}</label><div class="topic-list">${ts.map(t=>`<div class="topic-card"><div class="topic-heading"><span class="topic-code">${E(t.id)}.</span><b>${E(t.name)}</b></div>${instructorChips(topicPeople(b,t.id))}<small>${Object.prototype.hasOwnProperty.call(S.topicOwners||{},t.id)?'Individuāls sadalījums':'Bloka noklusējums'}</small>${updated('topic:'+t.id)}<div class="actions"><button class="ghost" data-topic="${E(t.id)}" data-block="${b}">Izvēlēties instruktorus</button><button class="ghost" data-topic-records="${E(t.id)}">Ieraksti (${recordsFor(t.id).length})</button></div></div>`).join('')}</div><label class="field">Piezīme<textarea data-note="${b}" maxlength="500">${E(S.blockNotes[b]||'')}</textarea>${updated('note:'+b)}</label><button data-save-note="${b}">Saglabāt piezīmi</button></article>`}).join('')}</div>`}
-function editTopic(b,id){const t=C.blocks[b].topics.find(x=>x.id===id);modal('Apakštēmas instruktori',`<p><b>${E(id)}. ${E(t.name)}</b></p><form id="topicForm"><div class="checks">${PEOPLE.map(n=>`<label class="checkline"><input type="checkbox" name="person" value="${E(n)}" ${topicPeople(b,id).includes(n)?'checked':''}> ${E(n)}</label>`).join('')}</div><small>Var izvēlēties vairākus. Ja neviens nav izvēlēts, apakštēma paliek bez atbildīgā.</small><div class="actions"><button class="primary">Saglabāt</button><button type="button" class="ghost" id="inheritTopic">Izmantot bloka noklusējumu</button></div></form>`);$('topicForm').onsubmit=async e=>{e.preventDefault();const a=[...$('topicForm').querySelectorAll('input:checked')].map(x=>x.value);if(await change(d=>{d.topicOwners[id]=a}))closeModal()};$('inheritTopic').onclick=async()=>{if(await change(d=>{delete d.topicOwners[id]}))closeModal()}}
-function records(){const ts=allTopics.filter(t=>(!filterTopic||t.id===filterTopic)&&(!filterBlock||t.block===filterBlock)&&(!filterPerson||topicPeople(t.block,t.id).includes(filterPerson)||recordsFor(t.id).some(a=>a.people.includes(filterPerson)))&&(!query||[t.id,t.name,...recordsFor(t.id).map(a=>a.title+' '+a.people.join(' '))].join(' ').toLowerCase().includes(query.toLowerCase())));return `<div class="panel"><div class="sectionhead"><div><h2>Nodarbību ieraksti</h2><p>Katra apakštēma parādās vienreiz. Vienu ierakstu var sasaistīt ar vairākām apakštēmām; visas sadaļas izmanto kopīgu ierakstu katalogu.</p></div><button class="primary" id="newRecord">＋ Pievienot ierakstu</button></div><div class="toolbar"><select id="fb">${opts(blockKeys.map(b=>[b,`${b}. ${C.blocks[b].name}`]),filterBlock,'Visi bloki')}</select><select id="fp">${opts([...new Set([...PEOPLE,...library().flatMap(a=>a.people)])],filterPerson,'Visi instruktori')}</select><select id="ft">${opts(allTopics.map(t=>[t.id,t.id+'. '+t.name]),filterTopic,'Visas apakštēmas')}</select><input id="search" value="${E(query)}" placeholder="Meklēt tematu vai ierakstu"><button id="doSearch">Meklēt</button></div><div class="record-groups">${blockKeys.filter(b=>ts.some(t=>t.block===b)).map(b=>`<section class="record-group" data-block-color="${b.replace('.','-')}"><div class="record-group-head"><span class="blockcode">${E(b)}.</span><div class="grow"><h3>${E(C.blocks[b].name)}</h3><small>${ts.filter(t=>t.block===b).length} apakštēmas · ${library().filter(a=>a.topics.some(id=>ts.some(t=>t.block===b&&t.id===id))).length} unikāli ieraksti</small></div></div><div class="record-list">${ts.filter(t=>t.block===b).map(t=>`<article class="record-card" data-block-color="${b.replace('.','-')}"><div class="record-header"><span class="blockcode">${E(t.id)}.</span><div class="grow"><h3>${E(t.name)}</h3><small>${C.rows.filter(r=>rowTopics(r).includes(t.id)).length} saistītas stundas</small></div><span class="pill ${tDone(t.id)?'good':''}">${E(tStatus(t.id))}</span></div><div class="record-assignees"><small>Atbildīgie instruktori</small>${instructorChips(topicPeople(b,t.id))}<button class="ghost" data-topic="${E(t.id)}" data-block="${b}">Mainīt instruktorus</button></div><label class="field">Temata gatavība<select data-topic-state="${E(t.id)}">${opts(STATES,tStatus(t.id))}</select></label><div class="record-links"><div class="sectionhead"><b>Ierakstu saites (${recordsFor(t.id).length})</b><button class="ghost" data-new-record="${E(t.id)}">＋ Pievienot</button></div>${recordLinks(recordsFor(t.id))||'<small>Nav pievienotu ierakstu.</small>'}${recordsFor(t.id).map(a=>`<button class="ghost" data-record-edit="${E(a.id)}">Labot: ${E(a.title)}</button>`).join('')}</div>${updated('topicState:'+t.id)}</article>`).join('')}</div></section>`).join('')||'<div class="empty">Nav atbilstošu tematu</div>'}</div></div>`}
+const narrowLayout=matchMedia('(max-width:760px)');
+const foldStates={mobile:new Map(),desktop:new Map()};
+let foldLayout=narrowLayout.matches?'mobile':'desktop';
+
+function rememberFolds(){
+  for(const section of $('view').querySelectorAll('details[data-fold]')){
+    foldStates[foldLayout].set(section.dataset.fold,section.open);
+  }
+}
+
+function foldIsOpen(id,mobileOpen){
+  return foldStates[foldLayout].get(id)??(foldLayout==='desktop'||mobileOpen);
+}
+
+function folded(id,classes,summary,content,{mobileOpen=false,block=''}={}){
+  return `<details class="fold-section ${classes}" data-fold="${E(id)}" data-mobile-open="${mobileOpen}"
+    ${block?`data-block-color="${E(block.replace('.','-'))}"`:''} ${foldIsOpen(id,mobileOpen)?'open':''}>
+    <summary class="fold-summary">${summary}</summary>${content}</details>`;
+}
+
+narrowLayout.addEventListener('change',event=>{
+  rememberFolds();
+  foldLayout=event.matches?'mobile':'desktop';
+  for(const section of $('view').querySelectorAll('details[data-fold]')){
+    section.open=foldIsOpen(section.dataset.fold,section.dataset.mobileOpen==='true');
+  }
+});
+
+function initials(name){
+  const words=name.normalize('NFC').trim().split(/\s+/).filter(Boolean);
+  const names=words.length>1?[words[0],words.at(-1)]:words;
+  return names.map(word=>word.match(/\p{L}/u)?.[0]||'').join('').toLocaleUpperCase('lv')||'?';
+}
+
+function render(){rememberFolds();renderPending=false;document.body.dataset.page=page;$('navCurrent').textContent=pages.find(x=>x[0]===page)[1];const done=allTopics.filter(t=>tDone(t.id)).length;$('nav').innerHTML=pages.map(([id,n,d])=>`<button data-page="${id}" title="${E(n)}" aria-label="${E(n)}" ${page===id?'aria-current="page"':''} class="${page===id?'active':''}">${icon(d)}<span>${n}</span></button>`).join('');$('heading').textContent=page==='mine'&&profilePerson&&profilePerson!==auth.name?'Instruktora grafiks':pages.find(x=>x[0]===page)[1];$('account').textContent=initials(auth.name);$('account').title=auth.name;$('account').setAttribute('aria-label','Mans profils: '+auth.name);paintSync();
+$('view').innerHTML=({overview,plan,blocks,records,calendar,tasks,settings,mine:personalSchedule,log,users:usersPage})[page]();document.querySelectorAll('button[data-page]').forEach(x=>x.onclick=()=>navigate(x.dataset.page));bind();bindAccountSettings();styleSelects($('view'));window.EVAM_appearance.apply()}
+function showTopicRecords(id){
+  const topic=allTopics.find(t=>t.id===id);
+  if(topic)foldStates[foldLayout].delete(`records:${topic.block}:${id}`);
+  filterTopic=id;
+  recordBlock='';
+  filterPerson='';
+  query='';
+  navigate('records');
+}
+
+const searchable=text=>text.normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('lv');
+
+function openSearch(){
+  const entries=[
+    ...allTopics.map(t=>({
+      title:`${t.id}. ${t.name}`,type:'Apakštēma',
+      keywords:topicPeople(t.block,t.id).join(' '),open:()=>showTopicRecords(t.id)
+    })),
+    ...C.rows.map(r=>({
+      title:names(r),type:'Mācību stunda',
+      detail:`${r.month} · ${r.number}. stunda`,
+      keywords:`${r.block} ${rowTopics(r).join(' ')} ${owner(r)} ${K[r.kind]}`,
+      open:()=>{
+        filterMonth=r.month;
+        filterBlock='';
+        filterKind='';
+        navigate('plan');
+        edit(r.id);
+      }
+    })),
+    ...library().map(a=>({
+      title:a.title,type:'Ieraksts',detail:a.topics.join(', '),
+      keywords:[...a.people,...a.topics.map(topicTitle)].join(' '),
+      open:()=>{navigate('records');editRecord(a.id)}
+    })),
+    ...users.map(u=>({
+      title:u.name,type:'Instruktors',
+      open:()=>openProfileSchedule(u.name)
+    }))
+  ].map(item=>({...item,terms:searchable([item.title,item.detail,item.keywords].join(' '))}));
+  openTool('Meklēt E-VAM',`<label class="field">Meklē pēc tēmas, ieraksta vai instruktora
+    <input id="globalQuery" type="search" autocomplete="off" placeholder="Piemēram, 3.1.2" autofocus></label>
+    <div id="searchCount" role="status"></div><div class="tool-options" id="searchResults"></div>
+    <button type="button" class="ghost tool-cancel">Aizvērt</button>`);
+  const input=$('globalQuery');
+  const results=$('searchResults');
+  let matches=[];
+  input.oninput=()=>{
+    const terms=searchable(input.value).trim().split(/\s+/).filter(Boolean);
+    matches=terms.length?entries.filter(item=>terms.every(term=>item.terms.includes(term))):[];
+    $('searchCount').textContent=terms.length?(matches.length?`Atrasti ${matches.length}`:'Rezultātu nav.'):'';
+    results.innerHTML=matches.slice(0,40).map((item,i)=>`<button type="button" class="tool-option search-result" data-result="${i}">
+      <b>${E(item.title)}</b><small>${E([item.type,item.detail].filter(Boolean).join(' · '))}</small></button>`).join('');
+  };
+  results.onclick=event=>{
+    const button=event.target.closest('button[data-result]');
+    if(!button)return;
+    const item=matches[Number(button.dataset.result)];
+    toolDialog.close();
+    item.open();
+  };
+  input.onkeydown=event=>{
+    if(event.key==='ArrowDown'&&results.firstElementChild){
+      event.preventDefault();
+      results.firstElementChild.focus();
+    }
+  };
+  $('toolBody').querySelector('.tool-cancel').onclick=()=>toolDialog.close();
+  input.focus();
+}
+$('openSearch').onclick=openSearch;
+
+function tasks(){
+  const now=new Date().toLocaleString('sv-SE',{timeZone:'Europe/Riga',hourCycle:'h23'}).replace(' ','T');
+  const planned=S.slots.filter(s=>s.status==='Plānots');
+  const own=planned.filter(s=>s.person===auth.name&&!s.external);
+  const next=own.filter(s=>s.date&&s.date>=now).sort(orderSlots)[0];
+  const incomplete=own.filter(s=>!s.date||(!rowBy(s.lesson)&&s.date>=now)).sort(orderSlots);
+  const theoryTopics=new Set(theories.flatMap(rowTopics));
+  const missing=allTopics.filter(t=>theoryTopics.has(t.id)&&topicPeople(t.block,t.id).includes(auth.name)
+    &&!tDone(t.id)&&!recordsFor(t.id).length);
+  const related=planned.filter(s=>(s.person===auth.name||s.original===auth.name)&&(!s.date||s.date>=now));
+  const changes=related.filter(s=>s.external||s.person!==s.original||S.meta?.['slot:'+s.id]).sort(orderSlots);
+  const slotTitle=s=>rowBy(s.lesson)?names(rowBy(s.lesson)):`${s.month} · ${s.number}. reize`;
+  const slotItem=(s,detail,action)=>`<div class="task-item"><div>
+    <b>${E(slotTitle(s))}</b><small>${E(detail)}</small></div>
+    <button class="ghost" ${s.person===auth.name?'data-slot':'data-task-schedule'}="${E(s.person===auth.name?s.id:s.month)}">${action}</button></div>`;
+  return `<div class="task-grid">
+    <section class="panel"><h2>Nākamā nodarbība</h2>
+      ${next?slotItem(next,scheduleDate(next),'Atvērt'):'<p class="task-empty">Nav gaidāmu nodarbību ar noteiktu datumu.</p>'}
+    </section>
+    <section class="panel"><h2>Jāpabeidz</h2>
+      ${incomplete.map(s=>slotItem(s,!s.date?'Nav datuma':scheduleDate(s),!s.date?'Norādīt datumu':'Norādīt tematu')).join('')}
+      ${missing.map(t=>`<div class="task-item"><div><b>${E(t.id)}. ${E(t.name)}</b><small>Nav ieraksta</small></div>
+        <button class="ghost" data-new-record="${E(t.id)}">Pievienot ierakstu</button></div>`).join('')}
+      ${!incomplete.length&&!missing.length?'<p class="task-empty">Nav nepabeigtu uzdevumu.</p>':''}
+    </section>
+    <section class="panel"><h2>Izmaiņas manā grafikā</h2>
+      ${changes.map(s=>slotItem(s,s.external||s.person!==s.original
+        ?`${scheduleDate(s)} · Vadīs ${effective(s)}`
+        :`${scheduleDate(s)} · Grafiks labots`,'Skatīt')).join('')||'<p class="task-empty">Nav reģistrētu izmaiņu gaidāmajās nodarbībās.</p>'}
+    </section>
+  </div>`;
+}
+
+function overview(){
+  const done=allTopics.filter(t=>tDone(t.id)).length;
+  const assignedBlocks=blockKeys.filter(b=>b.startsWith('3.')&&C.blocks[b].topics.every(t=>topicPeople(b,t.id).length)).length;
+  const stats=[
+    ['Mācību stundas',C.rows.length,'Sākotnējais apjoms'],
+    ['Apakštēmas',allTopics.length,'Unikāli temati'],
+    ['Temati ar gatavības atzīmi',done+' / '+allTopics.length,'Ierakstu gatavība'],
+    ['Sadalītie 3. moduļa bloki',assignedBlocks+' / 6','Visas apakštēmas sadalītas']
+  ];
+  const blockCards=blockKeys.map(b=>{
+    const block=C.blocks[b];
+    const total=block.topics.length;
+    const complete=block.topics.filter(t=>tDone(t.id)).length;
+    return `<article class="overview-card">
+      <div class="overview-card-title"><span class="blockcode">${E(b)}.</span><h3>${E(block.name)}</h3></div>
+      <small>${E(blockPeople(b).join(', ')||'Atbildīgie nav noteikti')}</small>
+      <div class="overview-card-progress"><small>${complete}/${total} apakštēmas</small>
+        <div class="progress" aria-hidden="true"><i style="width:${total?100*complete/total:0}%"></i></div></div>
+    </article>`;
+  }).join('');
+  const instructorCards=PEOPLE.map(person=>{
+    const assigned=allTopics.filter(t=>topicPeople(t.block,t.id).includes(person)).length;
+    const blocks=blockKeys.filter(b=>blockPeople(b).includes(person));
+    return `<article class="overview-card">
+      <h3>${E(person)}</h3>
+      <small>${blocks.length?'Bloki: '+E(blocks.join(', ')):'Nav piešķirtu bloku'}</small>
+      <div class="overview-card-progress"><small>${assigned} apakšt.</small>
+        <div class="progress" aria-hidden="true"><i style="width:${allTopics.length?100*assigned/allTopics.length:0}%"></i></div></div>
+    </article>`;
+  }).join('');
+  return `<div class="hero"><div><div class="eyebrow">KOPĪGS PLĀNS · VIENS SATURS</div><h2>E-VAM mācību procesa koordinēšana</h2><p>Tematu atbildība, nodarbību ieraksti un aizvietošana vienuviet.</p></div><button class="primary" data-page="plan">Atvērt plānu →</button></div>
+    <div class="stats">${stats.map(([label,value,description])=>`<div class="stat"><small>${label}</small><div class="value">${value}</div><small>${description}</small></div>`).join('')}</div>
+    <div class="layout overview-layout">
+      ${folded('overview-blocks','panel','<span class="fold-heading">Mācību bloku pārskats</span>',
+        `<div class="fold-actions"><button class="ghost" data-page="blocks">Sadalīt blokus</button></div><div class="overview-cards">${blockCards}</div>`)}
+      ${folded('overview-workload','panel','<span class="fold-heading">Instruktoru noslodze</span>',
+        `<div class="overview-cards">${instructorCards}</div>`)}
+    </div>`;
+}
+function monthHeading(month){
+  const count=C.rows.filter(r=>!month||r.month===month).length;
+  const hours=`${count} mācību ${count===1?'stunda':'stundas'}`;
+  if(!filterMonth&&month)return `<div class="month-title"><b>${E(month)}</b><small>${hours}</small></div>`;
+  const index=C.months.indexOf(month);
+  return `<div class="month-title month-picker">
+    <select id="fm" aria-label="Plāna mēnesis">${opts(C.months,month,'Visi mēneši')}</select>
+    <small>${hours}</small>
+    <div class="month-arrows">
+      <button class="ghost month-arrow" id="prevMonth" ${index<=0?'disabled':''} aria-label="Iepriekšējais mēnesis">‹</button>
+      <button class="ghost month-arrow" id="nextMonth" ${index===C.months.length-1?'disabled':''} aria-label="Nākamais mēnesis">›</button>
+    </div>
+  </div>`;
+}
+function plan(){const ms=C.months.filter(m=>!filterMonth||m===filterMonth);return `<div class="panel"><div class="sectionhead"><div><h2>Kalendārais tematiskais plāns</h2><p>56 stundas · apakštēmas, vadītāji, statuss un ieraksti vienuviet.</p></div><button id="csv">↓ Eksportēt CSV</button></div><div class="toolbar"><select id="fb" aria-label="Mācību bloks">${opts(blockKeys.map(b=>[b,`${b}. ${C.blocks[b].name}`]),filterBlock,'Visi bloki')}</select><select id="fk">${opts(Object.entries(K),filterKind,'Visi nodarbību veidi')}</select></div><div class="plan-legend"><span><i class="legend-dot theory"></i> Teorija / ieraksts</span><span><i class="legend-dot practice"></i> Prakse</span><span><i class="legend-dot check"></i> Pārbaude / konsultācija</span><span><i class="legend-dot completed"></i> Pabeigts</span></div><div class="plan-scroll" tabindex="0" aria-label="Tematiskā plāna mēneši"><div class="plan-months">${filterMonth?'':monthHeading('')}${ms.map(m=>{const cells=C.rows.filter(r=>r.month===m).sort((a,b)=>a.number-b.number).map(r=>{if((filterBlock&&r.block!==filterBlock)||(filterKind&&r.kind!==filterKind))return `<div class="plan-cell muted-cell"><small>${r.number}. stunda · Filtrēts</small></div>`;return `<article class="plan-cell ${isDone(r)?'done-cell':''}" data-block-color="${r.block.replace('.','-')}" data-kind="${r.kind}"><div class="cell-top"><span class="blockcode">${r.block}.</span><small>${r.number}. stunda</small></div><div class="cell-topics">${rowTopics(r).length?rowTopics(r).map(t=>{const a=C.blocks[r.block].topics.find(x=>x.id===t);return `<div class="topic-line"><span><b>${E(t)}.</b> ${E(a?.name||t)}</span><div class="topic-instructors">${instructorChips(topicPeople(r.block,t))}</div></div>`}).join(''):`<div class="topic-line"><b>${E(C.blocks[r.block].name)}</b><div class="topic-instructors">${instructorChips(rowPeople(r))}</div></div>`}</div><div class="cell-bottom"><span class="pill lesson-kind" data-kind="${r.kind}">${E(K[r.kind])}</span><div class="cell-state"><span class="status-dot ${isDone(r)?'done':''}"></span>${E(status(r))}</div>${recs(r).length?`<details class="plan-records"><summary>Saistītie ieraksti (${recs(r).length})</summary>${recLinks(r)}</details>`:''}${updated('lesson:'+r.id)}<button class="ghost" data-edit="${r.id}">Labot stundu / tematus</button></div></article>`}).join('');
+    if(filterMonth)return `<section class="plan-month">${monthHeading(m)}${cells}</section>`;
+    return folded('plan:'+m,'plan-month-section',
+      `<span class="fold-heading">${E(m)}</span><small>${C.rows.filter(r=>r.month===m).length} st.</small>`,
+      `<div class="plan-month">${cells}</div>`);
+  }).join('')}</div></div></div>`}
+function blocks(){return `<div class="notice" style="margin-bottom:16px">Bloka noklusējuma instruktors attiecas uz apakštēmām bez individuāla sadalījuma.</div><div class="cards block-cards">${blockKeys.map(b=>{let rs=C.rows.filter(r=>r.block===b),ts=C.blocks[b].topics;return folded('block:'+b,'blockcard',`<span class="blockcode">${E(b)}.</span><span class="grow">
+  <span class="fold-heading">${E(C.blocks[b].name)}</span>
+  <small>${rs.length} st. · ${ts.filter(t=>topicPeople(b,t.id).length).length}/${ts.length} sadalītas apakštēmas</small>
+  </span>`,`<label class="field">Bloka noklusējuma instruktors<select data-owner="${b}">${opts(PEOPLE,S.owners[b],'Nav noteikts')}</select>${updated('owner:'+b)}</label><div class="topic-list">${ts.map(t=>`<div class="topic-card"><div class="topic-line"><div class="topic-heading"><span class="topic-code">${E(t.id)}.</span><b>${E(t.name)}</b></div><div class="topic-instructors">${instructorChips(topicPeople(b,t.id))}</div></div><small>${Object.prototype.hasOwnProperty.call(S.topicOwners||{},t.id)?'Individuāls sadalījums':'Bloka noklusējums'}</small>${updated('topic:'+t.id)}<div class="actions"><button class="ghost" data-topic="${E(t.id)}" data-block="${b}">Izvēlēties instruktorus</button><button class="ghost" data-topic-records="${E(t.id)}">Ieraksti (${recordsFor(t.id).length})</button></div></div>`).join('')}</div><label class="field">Piezīme<textarea data-note="${b}" maxlength="500">${E(S.blockNotes[b]||'')}</textarea>${updated('note:'+b)}</label><button data-save-note="${b}">Saglabāt piezīmi</button>`,{block:b})}).join('')}</div>`}
+function editTopic(b,id){const t=C.blocks[b].topics.find(x=>x.id===id);modal('Apakštēmas instruktori',`<p><b>${E(id)}. ${E(t.name)}</b></p><form id="topicForm">${instructorChecks(topicPeople(b,id),'topic-person')}<small>Tukša izvēle atstāj apakštēmu bez atbildīgā.</small><div class="actions"><button class="primary">Saglabāt</button><button type="button" class="ghost" id="inheritTopic">Izmantot bloka noklusējumu</button></div></form>`);bindAllInstructors($('topicForm'),'topic-person');$('topicForm').onsubmit=async e=>{e.preventDefault();const a=[...$('topicForm').querySelectorAll('.topic-person:checked')].map(x=>x.value);if(await change(d=>{d.topicOwners[id]=a}))closeModal()};$('inheritTopic').onclick=async()=>{if(await change(d=>{delete d.topicOwners[id]}))closeModal()}}
+function records(){const ts=allTopics.filter(t=>(!filterTopic||t.id===filterTopic)&&(!recordBlock||t.block===recordBlock)&&(!filterPerson||topicPeople(t.block,t.id).includes(filterPerson)||recordsFor(t.id).some(a=>a.people.includes(filterPerson)))&&(!query||[t.id,t.name,...recordsFor(t.id).map(a=>a.title+' '+a.people.join(' '))].join(' ').toLowerCase().includes(query.toLowerCase())));return `<div class="panel records-panel"><div class="sectionhead"><div><h2>Nodarbību ieraksti</h2></div><button class="primary" id="newRecord">＋ Pievienot ierakstu</button></div><form class="toolbar records-toolbar" id="recordSearch"><select id="recordBlock" aria-label="Mācību bloks">${opts(blockKeys.map(b=>[b,`${b}. ${C.blocks[b].name}`]),recordBlock,'Visi bloki')}</select><select id="fp" aria-label="Instruktors">${opts([...new Set([...PEOPLE,...library().flatMap(a=>a.people)])],filterPerson,'Visi instruktori')}</select><select id="ft" aria-label="Apakštēma">${opts(allTopics.map(t=>[t.id,t.id+'. '+t.name]),filterTopic,'Visas apakštēmas')}</select><div class="record-search"><input id="search" aria-label="Meklēt tematu vai ierakstu" value="${E(query)}" placeholder="Meklēt tematu vai ierakstu"><button>Meklēt</button></div></form><div class="record-groups">${blockKeys.filter(b=>ts.some(t=>t.block===b)).map(b=>folded(
+  `records:${b}:${filterTopic||recordBlock||((query||filterPerson)?'filtered':'all')}`,'record-group',
+  `<span class="record-group-head"><span class="blockcode">${E(b)}.</span><span class="grow"><span class="fold-heading">${E(C.blocks[b].name)}</span><small>${ts.filter(t=>t.block===b).length} apakštēmas · ${library().filter(a=>a.topics.some(id=>ts.some(t=>t.block===b&&t.id===id))).length} unikāli ieraksti</small></span></span>`,`<div class="record-list">${ts.filter(t=>t.block===b).map(t=>`<article class="record-card" data-block-color="${b.replace('.','-')}"><div class="record-header"><span class="blockcode">${E(t.id)}.</span><div class="grow"><h3>${E(t.name)}</h3><small>${C.rows.filter(r=>rowTopics(r).includes(t.id)).length} saistītas stundas</small></div><span class="pill ${tDone(t.id)?'good':''}">${E(tStatus(t.id))}</span></div><div class="record-settings"><div class="record-assignees"><small>Atbildīgie instruktori</small>${instructorChips(topicPeople(b,t.id))}<button class="ghost" data-topic="${E(t.id)}" data-block="${b}">Mainīt instruktorus</button></div><label class="field">Temata gatavība<select data-topic-state="${E(t.id)}">${opts(STATES,tStatus(t.id))}</select></label></div><div class="record-links"><div class="sectionhead"><b>Ierakstu saites (${recordsFor(t.id).length})</b><button class="ghost" data-new-record="${E(t.id)}">＋ Pievienot</button></div>${recordLinks(recordsFor(t.id),true)||'<small>Nav pievienotu ierakstu.</small>'}</div>${updated('topicState:'+t.id)}</article>`).join('')}</div>`,{block:b,mobileOpen:Boolean(filterTopic||recordBlock||query||filterPerson)})).join('')||'<div class="empty">Nav atbilstošu tematu</div>'}</div></div>`}
 function scheduleCard(s,editable=true){const r=rowBy(s.lesson),date=s.date?s.date.split('T'):[],actualMonth=s.date?new Date(s.date+'Z').toLocaleString('lv-LV',{timeZone:'UTC',month:'short'}):'';return `<article class="slot calendar-card" data-person-color="${PEOPLE.indexOf(s.person)}"><div class="cell-top"><div class="date-tile"><b>${date[0]?E(date[0].slice(8)):'—'}</b><small>${E(actualMonth||s.month)}</small></div><div class="grow"><span class="pill ${s.status==='Novadīts'?'good':''}">${E(s.status)}</span><small>${s.number}. reize · ${E(scheduleDate(s))}</small></div></div><div class="slot-person"><small>Vadītājs</small><h3>${E(effective(s))}</h3>${s.external?`<span class="pill warn">Ārējais aizvietotājs</span><small>Plānotais: ${E(s.person)}</small>`:s.person!==s.original?`<small>Sākotnēji: ${E(s.original)}</small>`:''}</div><div class="slot-topic"><small>Temats</small><h3>${r?E(names(r)):'Temats vēl nav izvēlēts'}</h3><small>${r?E(K[r.kind])+' · '+E(r.month):'Izvēlies tematiskā plāna pozīciju'}</small>${s.note?`<p class="slot-note">${E(s.note)}</p>`:''}</div>${updated('slot:'+s.id)}${editable?`<div class="actions"><button data-slot="${E(s.id)}">Labot grafiku</button><button class="ghost" data-swap="${E(s.id)}" ${s.status!=='Plānots'?'disabled':''}>⇄ Aizvietot</button></div>`:''}</article>`}
 const orderSlots=(a,b)=>(a.date||'9999').localeCompare(b.date||'9999')||a.id.localeCompare(b.id);
-function calendar(){const ss=S.slots.filter(s=>(!calendarMonth||s.month===calendarMonth)&&(!calendarPerson||s.person===calendarPerson)).sort(orderSlots);return `<div class="panel"><div class="sectionhead"><div><h2>Tiešsaistes nodarbību grafiks</h2><p>Tikai instruktoru pievienotās nodarbības. Divas reizes mēnesī ir plānošanas orientieris.</p></div><div class="actions"><button class="primary" data-add-slot="1">＋ Pievienot nodarbību</button><button class="ghost" data-profile-schedule="${E(auth.name)}">Mans grafiks →</button></div></div><div class="toolbar"><select id="cm">${opts(schedMonths,calendarMonth,'Visi mēneši')}</select><select id="cp">${opts(PEOPLE,calendarPerson,'Visi instruktori')}</select></div>${schedMonths.filter(m=>!calendarMonth||m===calendarMonth).map(m=>`<div class="schedule-month"><div class="sectionhead"><h3>${E(m)}</h3><small>${ss.filter(s=>s.month===m&&s.date).length}/${ss.filter(s=>s.month===m).length} datumi noteikti</small></div><div class="calendargrid">${ss.filter(s=>s.month===m).map(s=>scheduleCard(s)).join('')||'<div class="empty">Nav plānoto reižu.</div>'}</div></div>`).join('')}</div><div class="notice" style="margin-top:16px">Ārējais aizvietotājs nav lietotāja konts. Tas tiek piesaistīts tikai konkrētajai nodarbības reizei; sākotnējais instruktors paliek uzskaitē.</div>`}
-function personalSchedule(){const person=profilePerson||auth.name,own=person===auth.name,all=S.slots.filter(s=>s.person===person),visible=all.filter(s=>!personalMonth||s.month===personalMonth),assigned=allTopics.filter(t=>topicPeople(t.block,t.id).includes(person));return `<div class="panel"><div class="sectionhead"><div><div class="eyebrow">${own?'MANS PROFILS':'INSTRUKTORA PROFILS'}</div><h2>${E(person)} — grafiks</h2><p>${own?'Izvēlies savas nodarbību reizes, datumus, laikus un tematus. Izmaiņas redz arī kolēģi.':'Kolēģa grafiks no kopīgās datubāzes. Rediģēšana pieejama kopīgajā grafikā.'}</p></div><div class="actions">${own?'<button class="primary" data-add-slot="1">＋ Pievienot nodarbību</button>':''}<button class="ghost" data-page="calendar">Kopīgais grafiks</button></div></div><div class="profile-stats"><div class="stat"><small>Plānotās reizes</small><div class="value">${all.length}</div></div><div class="stat"><small>Datumi noteikti</small><div class="value">${all.filter(s=>s.date).length}</div></div><div class="stat"><small>Novadīts</small><div class="value">${all.filter(s=>s.status==='Novadīts').length}</div></div><div class="stat"><small>Piešķirtās apakštēmas</small><div class="value">${assigned.length}</div></div></div><div class="toolbar"><select id="pm">${opts(schedMonths,personalMonth,'Visi mēneši')}</select></div>${schedMonths.filter(m=>!personalMonth||m===personalMonth).map(m=>`<div class="schedule-month"><div class="sectionhead"><h3>${E(m)}</h3><small>${visible.filter(s=>s.month===m&&s.date).length}/${visible.filter(s=>s.month===m).length} datumi noteikti</small></div><div class="calendargrid personal-grid">${visible.filter(s=>s.month===m).sort(orderSlots).map(s=>scheduleCard(s,own)).join('')||'<div class="empty">Nav piešķirtu reižu šajā mēnesī.</div>'}</div></div>`).join('')}</div><div class="panel"><div class="sectionhead"><h2>Atbildībā esošās apakštēmas</h2></div>${assigned.map(t=>`<div class="blockrow"><span class="blockcode">${E(t.id)}.</span><div class="grow"><h3>${E(t.name)}</h3><small>${E(tStatus(t.id))}</small></div><button class="ghost" data-topic-records="${E(t.id)}">Ieraksti</button></div>`).join('')||'<div class="empty">Vēl nav piešķirtu apakštēmu.</div>'}</div>`}
-function usersPage(){return `<div class="panel"><div class="sectionhead"><div><h2>Instruktoru konti</h2><p>Katrs pieslēdzas ar savu darba e-pastu un E-VAM paroli. Darbību autors tiek noteikts serverī.</p></div></div><div class="cards">${users.map(u=>{const events=S.log.filter(l=>l.person===u.name),last=events[0];return `<article class="blockcard" data-person-color="${PEOPLE.indexOf(u.name)}"><div class="sectionhead"><span class="user-avatar">${E(u.name.split(' ').map(n=>n[0]).join(''))}</span><span class="pill ${u.id===auth.id?'good':''}">${u.id===auth.id?'Mans konts':'Instruktors'}</span></div><h2>${E(u.name)}</h2><p>Atbildīgie bloki: ${E(blockKeys.filter(b=>blockPeople(b).includes(u.name)).join(', ')||'Nav piešķirti')}</p><p>Izmaiņas vēsturē: <b>${events.length}</b></p><small>Pēdējā darbība: ${last?E(new Date(last.at).toLocaleString('lv-LV')):'Vēl nav'}</small>${last?`<p>${E(last.text)}</p>`:''}<div class="actions"><button class="ghost" data-profile-schedule="${E(u.name)}">${u.id===auth.id?'Mans grafiks':'Skatīt grafiku'} →</button></div></article>`}).join('')}</div></div>`}
+function scheduleMonth(month,slots,{scope,selected,editable=true,personal=false}){
+  if(selected&&month!==selected)return '';
+  const items=slots.filter(s=>s.month===month).sort(orderSlots);
+  const dated=items.filter(s=>s.date).length;
+  return folded(`schedule:${scope}:${month}:${selected?'selected':'all'}`,'schedule-month',
+    `<span class="fold-heading">${E(month)}</span><small>${dated}/${items.length} datumi noteikti</small>`,
+    `<div class="calendargrid ${personal?'personal-grid':''}">${items.map(s=>scheduleCard(s,editable)).join('')||
+      '<div class="empty">Šajā mēnesī nav nodarbību.</div>'}</div>`,
+    {mobileOpen:Boolean(selected)});
+}
+function calendar(){const ss=S.slots.filter(s=>(!calendarMonth||s.month===calendarMonth)&&(!calendarPerson||s.person===calendarPerson)).sort(orderSlots);return `<div class="panel"><div class="sectionhead"><div><h2>Tiešsaistes nodarbību grafiks</h2><p>Tikai instruktoru pievienotās nodarbības. Divas reizes mēnesī ir plānošanas orientieris.</p></div><div class="actions"><button class="primary" data-add-slot="1">＋ Pievienot nodarbību</button><button class="ghost" data-profile-schedule="${E(auth.name)}">Mans grafiks →</button></div></div><div class="toolbar"><select id="cm" aria-label="Grafika mēnesis">${opts(schedMonths,calendarMonth,'Visi mēneši')}</select><select id="cp" aria-label="Instruktors">${opts(PEOPLE,calendarPerson,'Visi instruktori')}</select></div><div class="schedule-months">${schedMonths.map(m=>scheduleMonth(m,ss,{scope:'calendar',selected:calendarMonth})).join('')}</div></div>`}
+function personalSchedule(){const person=profilePerson||auth.name,own=person===auth.name,all=S.slots.filter(s=>s.person===person),visible=all.filter(s=>!personalMonth||s.month===personalMonth),assigned=allTopics.filter(t=>topicPeople(t.block,t.id).includes(person));return `<div class="panel"><div class="sectionhead"><div><div class="eyebrow">${own?'MANS PROFILS':'INSTRUKTORA PROFILS'}</div><h2>${E(person)} — grafiks</h2><p>${own?'Izvēlies savas nodarbību reizes, datumus, laikus un tematus. Izmaiņas redz arī kolēģi.':'Kolēģa grafiks no kopīgās datubāzes. Rediģēšana pieejama kopīgajā grafikā.'}</p></div><div class="actions">${own?'<button class="primary" data-add-slot="1">＋ Pievienot nodarbību</button>':''}<button class="ghost" data-page="calendar">Kopīgais grafiks</button></div></div><div class="profile-stats"><div class="stat"><small>Plānotās reizes</small><div class="value">${all.length}</div></div><div class="stat"><small>Datumi noteikti</small><div class="value">${all.filter(s=>s.date).length}</div></div><div class="stat"><small>Novadīts</small><div class="value">${all.filter(s=>s.status==='Novadīts').length}</div></div><div class="stat"><small>Piešķirtās apakštēmas</small><div class="value">${assigned.length}</div></div></div><div class="toolbar"><select id="pm" aria-label="Grafika mēnesis">${opts(schedMonths,personalMonth,'Visi mēneši')}</select></div><div class="schedule-months">${schedMonths.map(m=>scheduleMonth(m,visible,{scope:person,selected:personalMonth,editable:own,personal:true})).join('')}</div></div>${folded('assigned:'+person,'panel',
+    `<span class="fold-heading">Atbildībā esošās apakštēmas</span><small>${assigned.length}</small>`,
+    `<div class="assigned-topics">${assigned.map(t=>`<div class="blockrow"><span class="blockcode">${E(t.id)}.</span><div class="grow"><h3>${E(t.name)}</h3><small>${E(tStatus(t.id))}</small></div><button class="ghost" data-topic-records="${E(t.id)}">Ieraksti</button></div>`).join('')||'<div class="empty">Vēl nav piešķirtu apakštēmu.</div>'}</div>`) }`}
+function usersPage(){return `<div class="panel"><div class="sectionhead"><div><h2>Instruktoru konti</h2></div></div><div class="cards user-cards">${users.map(u=>{const events=S.log.filter(l=>l.person===u.name),last=events[0];return `<article class="blockcard" data-person-color="${PEOPLE.indexOf(u.name)}"><div class="user-card-head"><span class="user-avatar" aria-hidden="true">${E(initials(u.name))}</span><div><h3>${E(u.name)}</h3>${u.id===auth.id?'<small>Mans konts</small>':''}</div></div><p>Atbildīgie bloki: ${E(blockKeys.filter(b=>blockPeople(b).includes(u.name)).join(', ')||'Nav piešķirti')}</p><p>Izmaiņas vēsturē: <b>${events.length}</b></p><small>Pēdējā darbība: ${last?E(new Date(last.at).toLocaleString('lv-LV')):'Vēl nav'}</small>${last?`<p>${E(last.text)}</p>`:''}<div class="actions"><button class="ghost" data-profile-schedule="${E(u.name)}">${u.id===auth.id?'Mans grafiks':'Skatīt grafiku'} →</button></div></article>`}).join('')}</div></div>`}
 function log(){return `<div class="panel"><div class="sectionhead"><h2>Izmaiņu vēsture</h2><small>Pēdējās 500 izmaiņas</small></div>${S.log.map(l=>`<div class="logitem"><b>${E(l.person)}</b> <small>${E(new Date(l.at).toLocaleString('lv-LV'))}</small><p>${E(l.text)}</p></div>`).join('')||'<div class="empty">Izmaiņu vēl nav.</div>'}</div>`}
 function safeLink(s){try{return ['https:','http:'].includes(new URL(s).protocol)}catch{return false}}
-function edit(id){const r=rowBy(id),v=S.lessons[id]||{};modal('Mācību stundas informācija',`<p><b>${E(C.blocks[r.block].name)}</b></p><small>${E(r.month)} · ${r.number}. stunda · ${E(K[r.kind])}</small><form id="editForm"><label class="field">Stundas statuss<select id="ls">${opts(STATES.filter(x=>x!=='Ieraksts gatavs'),v.status==='Ieraksts gatavs'?'Procesā':v.status||'Nav sākts')}</select></label><b>Stundai piesaistītās apakštēmas</b><div class="checks">${C.blocks[r.block].topics.map(t=>`<label class="checkline"><input type="checkbox" class="row-topic" value="${E(t.id)}" ${rowTopics(r).includes(t.id)?'checked':''}> ${E(t.id)}. ${E(t.name)}</label>`).join('')}</div><small>Apakštēmu izvēle ir koriģējama. Mācību stundu skaits nemainās.</small><label class="field">Piezīme<textarea id="ln" maxlength="500">${E(v.note||'')}</textarea></label><div class="actions"><button class="primary">Saglabāt stundu</button><button type="button" class="ghost" id="rowRecord">Pievienot ierakstu</button></div></form><div class="record-links">${recLinks(r)}</div>`);$('rowRecord').onclick=()=>editRecord('',rowTopics(r),String(id));$('editForm').onsubmit=async e=>{e.preventDefault();const st=$('ls').value,note=$('ln').value,topics=[...document.querySelectorAll('.row-topic:checked')].map(e=>e.value);if(await change(d=>{d.lessons[id]={status:st,note};d.rowTopics[id]=topics}))closeModal()}}
-function editRecord(id='',topics=[],origin=''){const a=S.recordLibrary[id]||{title:'',url:'',people:[],topics,origins:origin?[origin]:[],aliases:[],review:false};modal(id?'Labot ierakstu':'Pievienot ierakstu',`<form id="recordForm"><label class="field">Ieraksta nosaukums<input id="rt" maxlength="120" required value="${E(a.title)}"></label><label class="field">Tiešā ieraksta saite<input id="ru" type="url" maxlength="600" required value="${E(a.url)}" placeholder="https://…"></label><b>Faktiskie vadītāji</b><div class="checks">${PEOPLE.map(n=>`<label class="checkline"><input class="rec-person" type="checkbox" value="${E(n)}" ${a.people.includes(n)?'checked':''}> ${E(n)}</label>`).join('')}</div><label class="field">Citi vadītāji (atdala ar semikolu)<input id="re" value="${E(a.people.filter(n=>!PEOPLE.includes(n)).join('; '))}"></label><b>Apakštēmas, kuras aptver ieraksts</b><div class="checks">${allTopics.map(t=>`<label class="checkline"><input class="rec-topic" type="checkbox" value="${E(t.id)}" ${a.topics.includes(t.id)?'checked':''}> ${E(t.id)}. ${E(t.name)}</label>`).join('')}</div>${a.review?'<div class="notice">Migrēts ieraksts: pārbaudi saistītās apakštēmas.</div>':''}<div class="actions"><button class="primary">Saglabāt ierakstu</button>${id?'<button type="button" class="ghost" id="deleteRecord">Dzēst ierakstu</button>':''}</div></form>`);$('recordForm').onsubmit=async e=>{e.preventDefault();const title=$('rt').value.trim(),url=$('ru').value.trim(),ts=[...document.querySelectorAll('.rec-topic:checked')].map(e=>e.value),people=[...new Set([...document.querySelectorAll('.rec-person:checked')].map(e=>e.value).concat($('re').value.split(';').map(x=>x.trim()).filter(Boolean)))];if(!title||!safeLink(url)||!ts.length||people.length>30||people.some(n=>n.length>100)){toast('Pārbaudi nosaukumu, saiti, vadītājus un apakštēmas.');return}if(library().some(v=>v.url===url&&v.id!==id)){toast('Šī saite jau ir katalogā. Papildini esošā ieraksta apakštēmas.');return}const key=id||uid();if(await change(d=>{d.recordLibrary[key]={title,url,topics:ts,people,origins:a.origins||[],aliases:a.aliases||[],review:false}}))closeModal()};if($('deleteRecord'))$('deleteRecord').onclick=async()=>{if(confirm('Dzēst ierakstu no visām saistītajām apakštēmām?')&&await change(d=>{delete d.recordLibrary[id]}))closeModal()}}
-function editSlot(id){let s=S.slots.find(x=>x.id===id);const creating=!s;if(!s)s={id:uid(),person:auth.name,original:auth.name,number:1,month:personalMonth||calendarMonth||defaultMonth,date:'',lesson:'',status:'Plānots',note:'',external:''};const mine=C.rows.filter(r=>rowPeople(r).includes(s.person)),others=C.rows.filter(r=>!mine.includes(r));const o=r=>[r.id,`${r.month} #${r.number} · ${names(r)} (${K[r.kind]})`];modal('Nodarbības reize',`<p><b>${E(effective(s))}</b> · plāna mēnesis: ${E(s.month)} · ${s.number}. reize</p><form id="slotForm"><label class="field">Faktiskais datums un laiks (Latvijas laiks)<input type="datetime-local" id="sd" ${creating?'required':''} value="${E(s.date)}"></label><label class="field">Temats<select id="sl"><option value="">Nav izvēlēts</option>${mine.length?`<optgroup label="Instruktoram piešķirtās pozīcijas">${opts(mine.map(o),s.lesson)}</optgroup>`:''}<optgroup label="Pārējās tematiskā plāna pozīcijas">${opts(others.map(o),s.lesson)}</optgroup></select></label><label class="field">Statuss<select id="ss">${opts(['Plānots','Novadīts','Atcelts'],s.status)}</select></label><label class="field">Piezīme<textarea id="sn" maxlength="500" placeholder="Papildu informācija par nodarbību">${E(s.note||'')}</textarea></label><div class="actions"><button class="primary">Saglabāt grafiku</button>${creating?'':'<button type="button" class="ghost" id="deleteSlot">Dzēst nodarbību</button>'}</div></form>`);$('slotForm').onsubmit=async e=>{e.preventDefault();let vals={date:$('sd').value,lesson:$('sl').value,status:$('ss').value,note:$('sn').value.trim()};if(vals.date)vals.month=monthOf(vals.date);if(creating&&!vals.date)return;if(await change(d=>{if(creating){const number=1+Math.max(0,...d.slots.filter(x=>x.person===s.person&&x.month===vals.month).map(x=>x.number));d.slots.push({...s,...vals,number})}else Object.assign(d.slots.find(x=>x.id===id),vals)})){if(vals.month){if(page==='mine')personalMonth=vals.month;else calendarMonth=vals.month;}closeModal();render()}};if($('deleteSlot'))$('deleteSlot').onclick=async()=>{if(confirm('Dzēst nodarbību no kopīgā grafika?')&&await change(d=>{d.slots=d.slots.filter(x=>x.id!==id)}))closeModal()}}
-function swap(id){const a=S.slots.find(x=>x.id===id);modal('Aizvietošana',`<p><b>${E(effective(a))}</b> · ${E(a.date||a.month+' '+a.number+'. reize')}</p><div class="swap-options"><button class="ghost" id="internalSwap" ${a.external?'disabled':''}>⇄ Savstarpēja maiņa ar instruktoru</button><button class="ghost" id="externalSwap">＋ Ārējais aizvietotājs bez konta</button>${a.external?'<button class="ghost" id="restoreSwap">Atjaunot plānoto instruktoru</button>':''}</div>${a.external?'<small>Vispirms noņem ārējo aizvietotāju, lai veiktu savstarpēju maiņu.</small>':''}`);$('internalSwap').onclick=()=>swapInternal(id);$('externalSwap').onclick=()=>{modal('Ārējais aizvietotājs',`<p>Temats un datums paliek nemainīti. Plānotais instruktors: <b>${E(a.person)}</b>.</p><form id="extForm"><label class="field">Aizvietotāja vārds un uzvārds<input id="extName" maxlength="100" required value="${E(a.external||'')}" placeholder="Vārds Uzvārds"></label><label class="checkline"><input type="checkbox" required> Aizvietošana saskaņota</label><div class="actions"><button class="primary">Saglabāt aizvietošanu</button></div></form>`);$('extForm').onsubmit=async e=>{e.preventDefault();const n=$('extName').value.trim();if(!n)return;if(await change(d=>{d.slots.find(x=>x.id===id).external=n}))closeModal()}};if($('restoreSwap'))$('restoreSwap').onclick=async()=>{if(await change(d=>{d.slots.find(x=>x.id===id).external=''}))closeModal()}}
+function edit(id){const r=rowBy(id),v=S.lessons[id]||{};modal('Mācību stundas informācija',`<p><b>${E(C.blocks[r.block].name)}</b></p><small>${E(r.month)} · ${r.number}. stunda · ${E(K[r.kind])}</small><form id="editForm"><label class="field">Stundas statuss<select id="ls">${opts(STATES.filter(x=>x!=='Ieraksts gatavs'),v.status==='Ieraksts gatavs'?'Procesā':v.status||'Nav sākts')}</select></label><b>Stundai piesaistītās apakštēmas</b><div class="checks">${C.blocks[r.block].topics.map(t=>`<label class="checkline"><input type="checkbox" class="row-topic" value="${E(t.id)}" ${rowTopics(r).includes(t.id)?'checked':''}> ${E(t.id)}. ${E(t.name)}</label>`).join('')}</div><label class="field">Piezīme<textarea id="ln" maxlength="500">${E(v.note||'')}</textarea></label><div class="actions"><button class="primary">Saglabāt stundu</button><button type="button" class="ghost" id="rowRecord">Pievienot ierakstu</button></div></form><div class="record-links">${recLinks(r)}</div>`);$('rowRecord').onclick=()=>editRecord('',rowTopics(r),String(id));$('editForm').onsubmit=async e=>{e.preventDefault();const st=$('ls').value,note=$('ln').value,topics=[...document.querySelectorAll('.row-topic:checked')].map(e=>e.value);if(await change(d=>{d.lessons[id]={status:st,note};d.rowTopics[id]=topics}))closeModal()}}
+function editRecord(id='',topics=[],origin=''){const a=S.recordLibrary[id]||{title:'',url:'',people:[],topics,origins:origin?[origin]:[],aliases:[],review:false};modal(id?'Labot ierakstu':'Pievienot ierakstu',`<form id="recordForm"><label class="field">Ieraksta nosaukums<input id="rt" maxlength="120" required value="${E(a.title)}"></label><label class="field">Tiešā ieraksta saite<input id="ru" type="url" maxlength="600" required value="${E(a.url)}" placeholder="https://…"></label><b>Faktiskie vadītāji</b>${instructorChecks(a.people,'rec-person')}<label class="field">Citi vadītāji (atdala ar semikolu)<input id="re" value="${E(a.people.filter(n=>!PEOPLE.includes(n)).join('; '))}"></label><b>Apakštēmas, kuras aptver ieraksts</b><div class="checks">${allTopics.map(t=>`<label class="checkline"><input class="rec-topic" type="checkbox" value="${E(t.id)}" ${a.topics.includes(t.id)?'checked':''}> ${E(t.id)}. ${E(t.name)}</label>`).join('')}</div>${a.review?'<div class="notice">Migrēts ieraksts: pārbaudi saistītās apakštēmas.</div>':''}<div class="actions"><button class="primary">Saglabāt ierakstu</button>${id?'<button type="button" class="ghost" id="deleteRecord">Dzēst ierakstu</button>':''}</div></form>`);bindAllInstructors($('recordForm'),'rec-person');$('recordForm').onsubmit=async e=>{e.preventDefault();const title=$('rt').value.trim(),url=$('ru').value.trim(),ts=[...document.querySelectorAll('.rec-topic:checked')].map(e=>e.value),people=[...new Set([...document.querySelectorAll('.rec-person:checked')].map(e=>e.value).concat($('re').value.split(';').map(x=>x.trim()).filter(Boolean)))];if(!title||!safeLink(url)||!ts.length||people.length>30||people.some(n=>n.length>100)){toast('Pārbaudi nosaukumu, saiti, vadītājus un apakštēmas.');return}if(library().some(v=>v.url===url&&v.id!==id)){toast('Šī saite jau ir katalogā. Papildini esošā ieraksta apakštēmas.');return}const key=id||uid();if(await change(d=>{d.recordLibrary[key]={title,url,topics:ts,people,origins:a.origins||[],aliases:a.aliases||[],review:false}}))closeModal()};if($('deleteRecord'))$('deleteRecord').onclick=async()=>{if(await confirmRemoval('Dzēst ierakstu?',a.title+' tiks noņemts no visām saistītajām apakštēmām.')&&await change(d=>{delete d.recordLibrary[id]}))closeModal()}}
+function editSlot(id){let s=S.slots.find(x=>x.id===id);const creating=!s;if(!s)s={id:uid(),person:auth.name,original:auth.name,number:1,month:personalMonth||calendarMonth||defaultMonth,date:'',lesson:'',status:'Plānots',note:'',external:''};const mine=C.rows.filter(r=>rowPeople(r).includes(s.person)),others=C.rows.filter(r=>!mine.includes(r));const o=r=>[r.id,`${r.month} #${r.number} · ${names(r)} (${K[r.kind]})`];modal('Nodarbības reize',`<p><b>${E(effective(s))}</b> · plāna mēnesis: ${E(s.month)} · ${s.number}. reize</p><form id="slotForm"><label class="field">Faktiskais datums un laiks (Latvijas laiks)<input type="datetime-local" id="sd" ${creating?'required':''} value="${E(s.date)}"></label><label class="field">Temats<select id="sl"><option value="">Nav izvēlēts</option>${mine.length?`<optgroup label="Instruktoram piešķirtās pozīcijas">${opts(mine.map(o),s.lesson)}</optgroup>`:''}<optgroup label="Pārējās tematiskā plāna pozīcijas">${opts(others.map(o),s.lesson)}</optgroup></select></label><label class="field">Statuss<select id="ss">${opts(['Plānots','Novadīts','Atcelts'],s.status)}</select></label><label class="field">Piezīme<textarea id="sn" maxlength="500" placeholder="Papildu informācija par nodarbību">${E(s.note||'')}</textarea></label><div class="actions"><button class="primary">Saglabāt grafiku</button>${creating?'':'<button type="button" class="ghost" id="deleteSlot">Dzēst nodarbību</button>'}</div></form>`);$('slotForm').onsubmit=async e=>{e.preventDefault();let vals={date:$('sd').value,lesson:$('sl').value,status:$('ss').value,note:$('sn').value.trim()};if(vals.date)vals.month=monthOf(vals.date);if(creating&&!vals.date)return;if(await change(d=>{if(creating){const number=1+Math.max(0,...d.slots.filter(x=>x.person===s.person&&x.month===vals.month).map(x=>x.number));d.slots.push({...s,...vals,number})}else Object.assign(d.slots.find(x=>x.id===id),vals)})){if(vals.month){if(page==='mine')personalMonth=vals.month;else if(page==='calendar')calendarMonth=vals.month;}closeModal();render()}};if($('deleteSlot'))$('deleteSlot').onclick=async()=>{if(await confirmRemoval('Dzēst nodarbību?',scheduleDate(s)+' · Nodarbība tiks noņemta no kopīgā grafika.')&&await change(d=>{d.slots=d.slots.filter(x=>x.id!==id)}))closeModal()}}
+function swap(id){const a=S.slots.find(x=>x.id===id);modal('Aizvietošana',`<p><b>${E(effective(a))}</b> · ${E(a.date||a.month+' '+a.number+'. reize')}</p><div class="swap-options"><button class="ghost" id="internalSwap" ${a.external?'disabled':''}>⇄ Savstarpēja maiņa ar instruktoru</button><button class="ghost" id="externalSwap">＋ Ārējais aizvietotājs bez konta</button>${a.external?'<button class="ghost" id="restoreSwap">Atjaunot plānoto instruktoru</button>':''}</div>${a.external?'<small>Vispirms noņem ārējo aizvietotāju, lai veiktu savstarpēju maiņu.</small>':''}`);$('internalSwap').onclick=()=>swapInternal(id);$('externalSwap').onclick=()=>{modal('Ārējais aizvietotājs',`<p>Temats un datums paliek nemainīti. Plānotais instruktors: <b>${E(a.person)}</b>.</p><form id="extForm"><label class="field">Aizvietotāja vārds un uzvārds<input id="extName" maxlength="100" required value="${E(a.external||'')}" placeholder="Vārds Uzvārds"></label><label class="checkline"><input type="checkbox" required> Aizvietošana saskaņota</label><div class="actions"><button class="primary">Saglabāt aizvietošanu</button></div></form>`);$('extForm').onsubmit=async e=>{e.preventDefault();const n=$('extName').value.trim();if(!n)return;if(await change(d=>{d.slots.find(x=>x.id===id).external=n}))closeModal()}};if($('restoreSwap'))$('restoreSwap').onclick=async()=>{if(await confirmRemoval('Noņemt aizvietotāju?',a.person+' atkal būs nodarbības vadītājs.')&&await change(d=>{d.slots.find(x=>x.id===id).external=''}))closeModal()}}
 function swapInternal(id){const a=S.slots.find(x=>x.id===id),choices=S.slots.filter(s=>s.id!==id&&s.person!==a.person&&!s.external&&s.status==='Plānots');if(!choices.length){toast('Nav pieejamu cita instruktora reižu');return}const describe=s=>`${s.person} · ${s.date||s.month+' '+s.number+'. reize'} · ${s.lesson?names(rowBy(s.lesson)):'bez temata'}`;modal('Aizvietošanas vienošanās',`<p>Reize, kuru nevar novadīt: <b>${E(describe(a))}</b></p><form id="swapForm"><label class="field">Otra instruktora reize<select id="swapTarget">${opts(choices.map(s=>[s.id,describe(s)]),'')}</select></label><label class="field">Maiņas veids<select id="swapMode"><option value="pair">Samainīt vadītāju un viņa tematu</option><option value="person">Samainīt tikai vadītājus (temati paliek datumos)</option></select></label><div class="swapbox" id="preview"></div><label class="field"><span><input type="checkbox" required> Maiņa saskaņota ar abiem instruktoriem</span></label><button class="primary">Apstiprināt maiņu</button></form>`);const preview=()=>{let b=choices.find(x=>x.id===$('swapTarget').value),pair=$('swapMode').value==='pair';$('preview').innerHTML=`<b>Pēc maiņas</b><p>${E(a.date||a.month+' '+a.number+'. reize')} → ${E(b.person)} · ${E((pair?b:a).lesson?names(rowBy((pair?b:a).lesson)):'bez temata')}</p><p>${E(b.date||b.month+' '+b.number+'. reize')} → ${E(a.person)} · ${E((pair?a:b).lesson?names(rowBy((pair?a:b).lesson)):'bez temata')}</p>`};$('swapTarget').onchange=preview;$('swapMode').onchange=preview;preview();$('swapForm').onsubmit=async e=>{e.preventDefault();let bid=$('swapTarget').value,pair=$('swapMode').value==='pair',b=choices.find(x=>x.id===bid);if(await change(d=>{let x=d.slots.find(s=>s.id===id),y=d.slots.find(s=>s.id===bid);[x.person,y.person]=[y.person,x.person];if(pair)[x.lesson,y.lesson]=[y.lesson,x.lesson]},`Aizvietošana: ${describe(a)} ↔ ${describe(b)} (${pair?'vadītāji + temati':'tikai vadītāji'})`))closeModal()}}
 function exportCSV(){let rows=[['Mēnesis','Nr.','Bloks','Temats','Veids','Instruktors','Statuss'],...C.rows.map(r=>[r.month,r.number,r.block,names(r),K[r.kind],owner(r),status(r)])];const csv='\ufeff'+rows.map(r=>r.map(s=>'"'+String(s).replace(/"/g,'""')+'"').join(';')).join('\r\n'),u=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));let a=document.createElement('a');a.href=u;a.download='eVAM-tematiskais-plans.csv';a.click();URL.revokeObjectURL(u)}
-function bind(){if($('newRecord'))$('newRecord').onclick=()=>editRecord('',filterTopic?[filterTopic]:[]);document.querySelectorAll('[data-new-record]').forEach(e=>e.onclick=()=>editRecord('',[e.dataset.newRecord]));document.querySelectorAll('[data-record-edit]').forEach(e=>e.onclick=()=>editRecord(e.dataset.recordEdit));document.querySelectorAll('[data-topic-state]').forEach(e=>e.onchange=()=>{const t=e.dataset.topicState,v=e.value;change(d=>{d.topicStates[t]=v})});document.querySelectorAll('[data-add-slot]').forEach(e=>e.onclick=()=>editSlot(''));const goMonth=m=>{filterMonth=m;render()};document.querySelectorAll('[data-plan-month]').forEach(e=>e.onclick=()=>goMonth(e.dataset.planMonth));if($('prevMonth'))$('prevMonth').onclick=()=>{const i=C.months.indexOf(filterMonth);if(i>0)goMonth(C.months[i-1])};if($('nextMonth'))$('nextMonth').onclick=()=>{const i=C.months.indexOf(filterMonth);if(i<C.months.length-1)goMonth(C.months[i+1])};for(const [id,set] of [['fm',v=>filterMonth=v],['fb',v=>filterBlock=v],['fp',v=>filterPerson=v],['fk',v=>filterKind=v],['cm',v=>calendarMonth=v],['cp',v=>calendarPerson=v],['pm',v=>personalMonth=v],['ft',v=>{filterTopic=v;filterBlock=''}]])if($(id))$(id).onchange=e=>{set(e.target.value);render()};if($('doSearch'))$('doSearch').onclick=()=>{query=$('search').value;render()};if($('csv'))$('csv').onclick=exportCSV;document.querySelectorAll('[data-profile-schedule]').forEach(e=>e.onclick=()=>openProfileSchedule(e.dataset.profileSchedule));document.querySelectorAll('[data-topic-records]').forEach(e=>e.onclick=()=>{filterTopic=e.dataset.topicRecords;filterBlock='';filterPerson='';query='';navigate('records')});document.querySelectorAll('[data-topic]').forEach(e=>e.onclick=()=>editTopic(e.dataset.block,e.dataset.topic));document.querySelectorAll('[data-owner]').forEach(e=>e.onchange=()=>{let b=e.dataset.owner,v=e.value;change(d=>{if(v)d.owners[b]=v;else delete d.owners[b]},`${b}. bloks — ${v||'atbildīgais noņemts'}`)});document.querySelectorAll('[data-save-note]').forEach(e=>e.onclick=()=>{let b=e.dataset.saveNote,v=document.querySelector(`[data-note="${b}"]`).value;change(d=>{if(v)d.blockNotes[b]=v;else delete d.blockNotes[b]},`${b}. bloka piezīme aktualizēta`)});document.querySelectorAll('[data-edit]').forEach(e=>e.onclick=()=>edit(Number(e.dataset.edit)));document.querySelectorAll('[data-slot]').forEach(e=>e.onclick=()=>editSlot(e.dataset.slot));document.querySelectorAll('[data-swap]').forEach(e=>e.onclick=()=>swap(e.dataset.swap))}
-render();setInterval(()=>refresh(true),30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh(true)});window.addEventListener('focus',()=>refresh(true));
+function bind(){document.querySelectorAll('[data-task-schedule]').forEach(button=>button.onclick=()=>{calendarMonth=button.dataset.taskSchedule;calendarPerson='';navigate('calendar')});if($('newRecord'))$('newRecord').onclick=()=>editRecord('',filterTopic?[filterTopic]:[]);document.querySelectorAll('[data-new-record]').forEach(e=>e.onclick=()=>editRecord('',[e.dataset.newRecord]));document.querySelectorAll('[data-record-edit]').forEach(e=>e.onclick=()=>editRecord(e.dataset.recordEdit));document.querySelectorAll('[data-topic-state]').forEach(e=>e.onchange=()=>{const t=e.dataset.topicState,v=e.value;change(d=>{d.topicStates[t]=v})});document.querySelectorAll('[data-add-slot]').forEach(e=>e.onclick=()=>editSlot(''));const goMonth=(month,focusId)=>{
+  filterMonth=month;
+  render();
+  const control=$(focusId);
+  (control.disabled?$('fm').nextElementSibling:focusId==='fm'?control.nextElementSibling:control).focus({preventScroll:true});
+};if($('fm'))$('fm').onchange=e=>goMonth(e.target.value,'fm');if($('prevMonth'))$('prevMonth').onclick=()=>goMonth(C.months[C.months.indexOf(filterMonth)-1],'prevMonth');if($('nextMonth'))$('nextMonth').onclick=()=>goMonth(C.months[C.months.indexOf(filterMonth)+1],'nextMonth');for(const [id,set] of [['fb',v=>filterBlock=v],['recordBlock',v=>{recordBlock=v;filterTopic=''}],['fp',v=>filterPerson=v],['fk',v=>filterKind=v],['cm',v=>calendarMonth=v],['cp',v=>calendarPerson=v],['pm',v=>personalMonth=v],['ft',v=>{filterTopic=v;recordBlock=''}]])if($(id))$(id).onchange=e=>{set(e.target.value);render()};if($('recordSearch'))$('recordSearch').onsubmit=e=>{e.preventDefault();query=$('search').value.trim();render()};if($('csv'))$('csv').onclick=exportCSV;document.querySelectorAll('[data-profile-schedule]').forEach(e=>e.onclick=()=>openProfileSchedule(e.dataset.profileSchedule));document.querySelectorAll('[data-topic-records]').forEach(e=>e.onclick=()=>showTopicRecords(e.dataset.topicRecords));document.querySelectorAll('[data-topic]').forEach(e=>e.onclick=()=>editTopic(e.dataset.block,e.dataset.topic));document.querySelectorAll('[data-owner]').forEach(e=>e.onchange=()=>{let b=e.dataset.owner,v=e.value;change(d=>{if(v)d.owners[b]=v;else delete d.owners[b]},`${b}. bloks — ${v||'atbildīgais noņemts'}`)});document.querySelectorAll('[data-save-note]').forEach(e=>e.onclick=async()=>{let b=e.dataset.saveNote,v=document.querySelector(`[data-note="${b}"]`).value;if(!v.trim()&&S.blockNotes[b]&&!await confirmRemoval('Dzēst piezīmi?',C.blocks[b].name))return;change(d=>{if(v.trim())d.blockNotes[b]=v;else delete d.blockNotes[b]},`${b}. bloka piezīme aktualizēta`)});document.querySelectorAll('[data-edit]').forEach(e=>e.onclick=()=>edit(Number(e.dataset.edit)));document.querySelectorAll('[data-slot]').forEach(e=>e.onclick=()=>editSlot(e.dataset.slot));document.querySelectorAll('[data-swap]').forEach(e=>e.onclick=()=>swap(e.dataset.swap))}
+render();window.EVAM_BOOT.ready=true;setInterval(()=>refresh(true),30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh(true)});window.addEventListener('focus',()=>refresh(true));

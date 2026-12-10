@@ -1491,12 +1491,14 @@ body:has(.startup-screen:not([hidden])) > :is(#loginScreen, #appShell) {
 
 .startup-brand img {
   display: block;
-  width: clamp(68px, 16vw, 88px);
+  width: min(196px, 58vw, 50dvh);
   height: auto;
 }
 
 .startup-content p {
   margin: 0;
+  font-size: clamp(16px, 4vw, 22px);
+  font-weight: 650;
 }
 
 .connection-header {
@@ -1566,4 +1568,29 @@ body:has(.startup-screen:not([hidden])) > :is(#loginScreen, #appShell) {
 #loginConnection #loginOffline {
   margin: 6px 0 0;
   color: var(--connection-color);
+}
+
+.mobile-connection-line {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .mobile-connection-line {
+    display: block;
+    grid-column: 1 / -1;
+    height: 2px;
+    background: color-mix(in srgb, var(--connection-color) 45%, var(--border));
+  }
+
+  .mobile-connection-line::after {
+    bottom: 0;
+  }
+
+  header.connection-header {
+    border-bottom-color: var(--border);
+  }
+
+  header.connection-header::after {
+    display: none;
+  }
 }

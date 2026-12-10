@@ -1,8 +1,12 @@
 'use strict';
-if(document.querySelector('meta[name="evam-release"]')?.content!=='5.1.8'){
-  const pageUrl=new URL(location.href);
-  pageUrl.searchParams.set('evam-refresh','5.1.8');
-  if(location.href!==pageUrl.href)location.replace(pageUrl.href);
+const evamAppRelease='5.1.9';
+const evamPageRelease=document.querySelector('meta[name="evam-release"]')?.content;
+if(evamPageRelease!==evamAppRelease){
+  const recovery=new URL(location.href);
+  if(!evamPageRelease||evamPageRelease.localeCompare(evamAppRelease,'en',{numeric:true})<0){
+    recovery.searchParams.set('evam-refresh',evamAppRelease);
+    if(location.href!==recovery.href)location.replace(recovery.href);
+  }
 }else{
 const C=window.EVAM_BOOT.course, PEOPLE=window.EVAM_BOOT.users.map(u=>u.name), K={T:'Teorija / ieraksts',P:'Prakse',PS:'Prakse + paškontrole',K:'Konsultācija + pārbaudes darbs',ALL:'Prakse + paškontrole + konsultācija + pārbaude'}, STATES=['Nav sākts','Procesā','Ieraksts gatavs','Pabeigts'], $=id=>document.getElementById(id), E=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), blockKeys=Object.keys(C.blocks), rowBy=id=>C.rows.find(x=>x.id===Number(id)), theories=C.rows.filter(r=>r.kind==='T'), endpoint=window.EVAM_CONFIG.url.trim();
 const boot=window.EVAM_BOOT;
@@ -163,6 +167,7 @@ function paintSync(){
   const offline=window.EVAM_network.offline();
   const status=offline?'offline':!online&&!reading?'unavailable':paused||queue.length||reading?'pending':'online';
   el.closest('header').dataset.connection=status;
+  $('mobileConnectionLine').dataset.connection=status;
   el.textContent=offline?'Bezsaistē':paused?'Nav apstiprināts':queue.length?('Gaida sinhronizāciju ('+queue.length+')'):!online?(reading?'Savienojas…':'Serveris nav sasniedzams'):'Sinhronizēts';
   el.classList.toggle('online',status==='online');
   const b=$('banner');b.innerHTML=paused?`<div class="notice sync-notice"><b>Izmaiņas vēl nav saglabātas serverī.</b> ${E(paused)}<div class="actions"><button id="retrySync">Mēģināt vēlreiz</button><button class="ghost" id="discardSync">Atmest nesaglabātās izmaiņas</button></div></div>`:queue.length?'<div class="notice sync-notice">Izmaiņas redzamas šajā ierīcē. Tās tiek nosūtītas serverim; vari turpināt darbu.</div>':(!online||offline)?'<div class="notice">Nav savienojuma. Vari turpināt darbu; izmaiņas tiks nosūtītas pēc savienojuma atjaunošanās.</div>':'';if($('retrySync'))$('retrySync').onclick=()=>{paused='';paintSync();flush()};if($('discardSync'))$('discardSync').onclick=async()=>{if(busy||!await confirmRemoval('Atmest izmaiņas?','Nesaglabātās izmaiņas tiks atmestas.')||busy)return;queue=[];paused='';S=clone(confirmed);render();await refresh()}}

@@ -1,18 +1,23 @@
 'use strict';
 (()=>{
-const release='5.1.8';
+const release='5.1.9';
 const refreshParameter='evam-refresh';
 
 function refreshRelease(){
   const url=new URL(location.href);
-  if(url.searchParams.get(refreshParameter)===release)return false;
-  url.searchParams.set(refreshParameter,release);
+  const pageRelease=document.querySelector('meta[name="evam-release"]')?.content;
+  const target=pageRelease&&pageRelease.localeCompare(release,'en',{numeric:true})>0?pageRelease:release;
+  if(url.searchParams.get(refreshParameter)===target)return false;
+  url.searchParams.set(refreshParameter,target);
   location.replace(url.href);
   return true;
 }
 
 if(document.querySelector('meta[name="evam-release"]')?.content!==release){
   if(!refreshRelease()){
+    const splash=document.getElementById('startup');
+    if(splash)splash.hidden=true;
+    delete document.documentElement.dataset.sessionRestore;
     const output=document.getElementById('loginMessage');
     if(output)output.textContent='E-VAM faili vēl tiek atjaunoti. Pārlādē lapu pēc brīža.';
   }
@@ -24,7 +29,7 @@ const valid=/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.t
 let token='',challenge='',loading=false,mode='login',restoreController=null;
 const message=(m,error=false)=>{$('loginMessage').textContent=m;$('loginMessage').classList.toggle('error',error)};
 const startup=$('startup');
-const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+const startupMinimum=3000;
 let startupShownAt=performance.now();
 function showStartup(text){
   if(startup.hidden)startupShownAt=performance.now();
@@ -33,8 +38,8 @@ function showStartup(text){
 }
 async function hideStartup(){
   const elapsed=performance.now()-startupShownAt;
-  if(!startup.hidden&&!reducedMotion.matches&&elapsed<550){
-    await new Promise(resolve=>setTimeout(resolve,550-elapsed));
+  if(!startup.hidden&&elapsed<startupMinimum){
+    await new Promise(resolve=>setTimeout(resolve,startupMinimum-elapsed));
   }
   startup.hidden=true;
 }

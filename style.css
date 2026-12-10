@@ -1565,9 +1565,10 @@ body:has(.startup-screen:not([hidden])) > :is(#loginScreen, #appShell) {
   border-bottom: 1px solid var(--connection-line, var(--border));
 }
 
-#loginConnection #loginOffline {
+#loginConnection #loginNetworkStatus {
   margin: 6px 0 0;
   color: var(--connection-color);
+  font-size: 13px;
 }
 
 .mobile-connection-line {
@@ -1593,5 +1594,17 @@ body:has(.startup-screen:not([hidden])) > :is(#loginScreen, #appShell) {
 
   header.connection-header::after {
     display: none;
+  }
+}
+
+
+@media (prefers-reduced-motion: no-preference) {
+  #loginConnection[data-connection="offline"]::after {
+    animation: login-offline-pulse 2.6s ease-in-out infinite;
+  }
+
+  @keyframes login-offline-pulse {
+    0%, 100% { opacity: .35; }
+    50% { opacity: 1; }
   }
 }

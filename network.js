@@ -8,10 +8,11 @@
   const offline=()=>simulatedOffline||navigator.onLine===false;
   function notify(){
     const heading=document.getElementById('loginConnection');
-    const message=document.getElementById('loginOffline');
-    if(heading)heading.dataset.connection=offline()?'offline':'online';
-    if(message)message.hidden=!offline();
-    for(const listener of listeners)listener(offline());
+    const message=document.getElementById('loginNetworkStatus');
+    const unavailable=offline();
+    if(heading)heading.dataset.connection=unavailable?'offline':'online';
+    if(message)message.textContent=unavailable?'Esat bezsaistē. Lai pieslēgtos, atjaunojiet interneta savienojumu.':'Tiešsaistē';
+    for(const listener of listeners)listener(unavailable);
   }
   window.addEventListener('offline',notify);
   window.addEventListener('online',notify);

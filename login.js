@@ -1,6 +1,6 @@
 'use strict';
 (()=>{
-const release='5.1.26';
+const release='5.1.28';
 const refreshParameter='evam-refresh';
 
 function refreshRelease(){

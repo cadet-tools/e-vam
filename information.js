@@ -6,9 +6,9 @@
   const loginInfo=document.getElementById('loginInfo');
   const loginCard=document.querySelector('#loginScreen .login-card');
 
-  function content(id){
+  function content(id,includeBack=true){
     const section=template.content.querySelector('[data-info-section="'+id+'"]');
-    return `<div class="info-panel panel"><button class="ghost" type="button" data-info-back>← Atpakaļ</button>${section.outerHTML}</div>`;
+    return `<div class="info-panel panel">${includeBack?'<button class="ghost" type="button" data-info-back>← Atpakaļ</button>':''}${section.outerHTML}</div>`;
   }
 
   function show(id){

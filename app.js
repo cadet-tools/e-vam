@@ -1,5 +1,5 @@
 'use strict';
-const evamAppRelease='5.1.26';
+const evamAppRelease='5.1.28';
 const evamPageRelease=document.querySelector('meta[name="evam-release"]')?.content;
 if(evamPageRelease!==evamAppRelease){
   const recovery=new URL(location.href);
@@ -541,17 +541,49 @@ function settings(){
 }
 
 function closeNav(){document.querySelector('.sidebar').classList.remove('nav-open');$('navToggle').setAttribute('aria-expanded','false')}
-let infoSection='par-riku', infoReturnPage='overview';
+let infoSection='par-riku';
+const pageHistory=[];
+function rememberPage(){
+  const view={page,filterMonth,filterBlock,recordBlock,filterPerson,filterKind,query,calendarMonth,calendarPerson,
+    personalMonth,profilePerson,filterTopic,infoSection,selectedNotification,scroll:window.scrollY};
+  pageHistory.push(view);
+  if(pageHistory.length>40)pageHistory.shift();
+}
+function goBack(){
+  const previous=pageHistory.pop();
+  if(!previous)return;
+  closeNav();
+  closeNotificationDropdown();
+  ({page,filterMonth,filterBlock,recordBlock,filterPerson,filterKind,query,calendarMonth,calendarPerson,
+    personalMonth,profilePerson,filterTopic,infoSection,selectedNotification}=previous);
+  render();
+  $('heading').focus({preventScroll:true});
+  window.scrollTo({top:previous.scroll,behavior:'instant'});
+}
+$('pageBack').onclick=goBack;
 window.EVAM_openInfo=id=>{
-  if(page!=='info')infoReturnPage=page;
-  infoSection=id;
-  navigate('info');
-  $('view').querySelector('[data-info-back]').focus();
+  if(page==='info'&&infoSection===id)return;
+  navigate('info',()=>{infoSection=id});
+  $('heading').focus({preventScroll:true});
 };
-window.EVAM_closeInfo=()=>navigate(infoReturnPage);
+window.EVAM_closeInfo=goBack;
 
-function navigate(p){closeNav();closeNotificationDropdown();if(p==='mine')profilePerson=auth.name;page=p;render();window.scrollTo(0,0)}
-function openProfileSchedule(n){closeNav();profilePerson=n;personalMonth=matchMedia('(max-width:760px)').matches?filterMonth:'';page='mine';render();window.scrollTo(0,0)}
+function navigate(p,prepare,remember=true){
+  closeNav();
+  closeNotificationDropdown();
+  if(remember&&(page!==p||prepare||(p==='mine'&&profilePerson&&profilePerson!==auth.name)))rememberPage();
+  if(p==='mine')profilePerson=auth.name;
+  prepare?.();
+  page=p;
+  render();
+  window.scrollTo({top:0,behavior:'instant'});
+}
+function openProfileSchedule(n){
+  navigate('mine',()=>{
+    profilePerson=n;
+    personalMonth=matchMedia('(max-width:760px)').matches?filterMonth:'';
+  });
+}
 $('navToggle').onclick=()=>{const open=document.querySelector('.sidebar').classList.toggle('nav-open');$('navToggle').setAttribute('aria-expanded',String(open))};document.addEventListener('keydown',e=>{if(e.key==='Escape')closeNav()});
 const narrowLayout=matchMedia('(max-width:760px)');
 const foldStates={mobile:new Map(),desktop:new Map()};
@@ -587,14 +619,15 @@ function initials(name){
   return names.map(word=>word.match(/\p{L}/u)?.[0]||'').join('').toLocaleUpperCase('lv')||'?';
 }
 
-function render(){rememberFolds();renderPending=false;syncScheduleNotifications();document.body.dataset.page=page;const pageTitle=page==='info'?'Informācija':page==='notifications'?'Paziņojumi':pages.find(x=>x[0]===page)[1];$('navCurrent').textContent=pageTitle;$('nav').innerHTML=pages.map(([id,n,d])=>`<button data-page="${id}" title="${E(n)}" aria-label="${E(n)}" ${page===id?'aria-current="page"':''} class="${page===id?'active':''}">${icon(d)}<span>${n}</span></button>`).join('');$('heading').textContent=page==='mine'&&profilePerson&&profilePerson!==auth.name?'Instruktora grafiks':pageTitle;$('account').textContent=initials(auth.name);$('account').title=auth.name;$('account').setAttribute('aria-label','Mans profils: '+auth.name);paintSync();
-$('view').innerHTML=page==='info'?window.EVAM_information.content(infoSection):({overview,plan,blocks,calendar,tasks,settings,mine:personalSchedule,log,users:usersPage,notifications:notificationPage})[page]();document.querySelectorAll('button[data-page]').forEach(x=>x.onclick=()=>navigate(x.dataset.page));bind();bindAccountSettings();deviceNotifications.bind();styleSelects($('view'));window.EVAM_appearance.apply();setTimeout(showOutcomeReminder,0)}
+function render(){rememberFolds();renderPending=false;syncScheduleNotifications();$('pageBackBar').hidden=!pageHistory.length;document.body.dataset.page=page;const pageTitle=page==='info'?'Informācija':page==='notifications'?'Paziņojumi':pages.find(x=>x[0]===page)[1];$('navCurrent').textContent=pageTitle;$('nav').innerHTML=pages.map(([id,n,d])=>`<button data-page="${id}" title="${E(n)}" aria-label="${E(n)}" ${page===id?'aria-current="page"':''} class="${page===id?'active':''}">${icon(d)}<span>${n}</span></button>`).join('');$('heading').textContent=page==='mine'&&profilePerson&&profilePerson!==auth.name?'Instruktora grafiks':pageTitle;$('account').textContent=initials(auth.name);$('account').title=auth.name;$('account').setAttribute('aria-label','Mans profils: '+auth.name);paintSync();
+$('view').innerHTML=page==='info'?window.EVAM_information.content(infoSection,false):({overview,plan,blocks,calendar,tasks,settings,mine:personalSchedule,log,users:usersPage,notifications:notificationPage})[page]();document.querySelectorAll('button[data-page]').forEach(x=>x.onclick=()=>navigate(x.dataset.page));bind();bindAccountSettings();deviceNotifications.bind();styleSelects($('view'));window.EVAM_appearance.apply();setTimeout(showOutcomeReminder,0)}
 function openTopic(id){
-  filterTopic=id;
-  recordBlock='';
-  filterPerson='';
-  query='';
-  navigate('blocks');
+  navigate('blocks',()=>{
+    filterTopic=id;
+    recordBlock='';
+    filterPerson='';
+    query='';
+  });
   const group=$('view').querySelector('.record-group');
   if(group)group.open=true;
 }
@@ -612,10 +645,11 @@ function openSearch(){
       detail:`${r.month} · ${r.number}. stunda`,
       keywords:`${r.block} ${rowTopics(r).join(' ')} ${owner(r)} ${K[r.kind]}`,
       open:()=>{
-        filterMonth=r.month;
-        filterBlock='';
-        filterKind='';
-        navigate('plan');
+        navigate('plan',()=>{
+          filterMonth=r.month;
+          filterBlock='';
+          filterKind='';
+        });
         edit(r.id);
       }
     })),
@@ -1280,10 +1314,11 @@ function closeNotificationDropdown(){
 }
 
 function openNotification(id=''){
-  selectedNotification=id;
+  const last=pageHistory.at(-1);
+  if(!id&&page==='notifications'&&selectedNotification&&last?.page==='notifications'&&!last.selectedNotification){goBack();return}
   const message=notificationMessages.find(entry=>entry.id===id);
   if(message&&!message.read){message.read=true;saveNotifications()}
-  navigate('notifications');
+  if(page!=='notifications'||selectedNotification!==id)navigate('notifications',()=>{selectedNotification=id});
   ($('notificationDetailTitle')||$('heading')).focus();
 }
 
@@ -1323,7 +1358,7 @@ document.addEventListener('click',event=>{
   const item=event.target.closest('button[data-notification]');
   if(item)openNotification(item.dataset.notification);
   else if(event.target.closest('#allNotifications'))openNotification();
-  else if(event.target.closest('#notificationCalendar')){calendarMonth='';calendarPerson='';navigate('calendar')}
+  else if(event.target.closest('#notificationCalendar'))navigate('calendar',()=>{calendarMonth='';calendarPerson=''})
   else if(!event.target.closest('#notificationControl'))closeNotificationDropdown();
 });
 document.addEventListener('keydown',event=>{
@@ -1331,7 +1366,7 @@ document.addEventListener('keydown',event=>{
 });
 
 function exportCSV(){let rows=[['Mēnesis','Nr.','Bloks','Temats','Veids','Instruktors','Statuss'],...C.rows.map(r=>[r.month,r.number,r.block,names(r),K[r.kind],owner(r),status(r)])];const csv='\ufeff'+rows.map(r=>r.map(s=>'"'+String(s).replace(/"/g,'""')+'"').join(';')).join('\r\n'),u=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));let a=document.createElement('a');a.href=u;a.download='eVAM-tematiskais-plans.csv';a.click();URL.revokeObjectURL(u)}
-function bind(){document.querySelectorAll('[data-slot-outcome]').forEach(button=>button.onclick=()=>slotOutcome(button.dataset.slotOutcome));document.querySelectorAll('[data-task-schedule]').forEach(button=>button.onclick=()=>{calendarMonth=button.dataset.taskSchedule;calendarPerson='';navigate('calendar')});document.querySelectorAll('[data-new-record]').forEach(e=>e.onclick=()=>editRecord('',[e.dataset.newRecord]));document.querySelectorAll('[data-record-edit]').forEach(e=>e.onclick=()=>editRecord(e.dataset.recordEdit));document.querySelectorAll('[data-topic-state]').forEach(e=>e.onchange=()=>{const t=e.dataset.topicState,v=e.value;change(d=>{d.topicStates[t]=v})});document.querySelectorAll('[data-add-slot]').forEach(e=>e.onclick=()=>e.dataset.addSlot==='planned'?openPlannedSlot():editSlot(''));const goMonth=(month,focusId)=>{
+function bind(){document.querySelectorAll('[data-slot-outcome]').forEach(button=>button.onclick=()=>slotOutcome(button.dataset.slotOutcome));document.querySelectorAll('[data-task-schedule]').forEach(button=>button.onclick=()=>navigate('calendar',()=>{calendarMonth=button.dataset.taskSchedule;calendarPerson=''}));document.querySelectorAll('[data-new-record]').forEach(e=>e.onclick=()=>editRecord('',[e.dataset.newRecord]));document.querySelectorAll('[data-record-edit]').forEach(e=>e.onclick=()=>editRecord(e.dataset.recordEdit));document.querySelectorAll('[data-topic-state]').forEach(e=>e.onchange=()=>{const t=e.dataset.topicState,v=e.value;change(d=>{d.topicStates[t]=v})});document.querySelectorAll('[data-add-slot]').forEach(e=>e.onclick=()=>e.dataset.addSlot==='planned'?openPlannedSlot():editSlot(''));const goMonth=(month,focusId)=>{
   filterMonth=month;
   render();
   const control=$(focusId);

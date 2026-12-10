@@ -1,7 +1,7 @@
 'use strict';
 
 (()=>{
-  const defaults={mode:'dark',accent:'',blockColor:'',background:'plain',density:'standard'};
+  const defaults={mode:'dark',accent:'#003380',blockColor:'#0e1520',background:'plain',density:'standard'};
   const choices={
     mode:[['dark','Tumšs'],['light','Gaišs'],['system','Pēc ierīces']],
     background:[['plain','Vienkrāsains'],['gradient','Gradients'],['grid','Režģis']],
@@ -62,22 +62,18 @@
     root.dataset.density=settings.density;
     const styles=getComputedStyle(root);
     const base=styles.getPropertyValue('--panel-base').trim();
-    const fallbackAccent=styles.getPropertyValue('--accent-base').trim();
-    const panel=settings.blockColor?blend(base,settings.blockColor,dark?0.14:0.09):base;
+    const panel=blend(base,settings.blockColor,dark?0.14:0.09);
     root.style.setProperty('--panel',panel);
-    root.toggleAttribute('data-custom-block-color',Boolean(settings.blockColor));
-    if(settings.accent){
-      const backgrounds=['--bg','--panel2','--side'].map(property=>styles.getPropertyValue(property).trim());
-      const accent=readableAccent(settings.accent,[panel,...backgrounds],dark);
-      root.style.setProperty('--accent',accent);
-      root.style.setProperty('--accentink',contrast(accent,'#ffffff')>=contrast(accent,'#000000')?'#ffffff':'#000000');
-      root.style.setProperty('--accentbg','color-mix(in srgb, var(--accent) 15%, var(--bg))');
-    }else{
-      for(const property of ['--accent','--accentink','--accentbg'])root.style.removeProperty(property);
-    }
+    root.setAttribute('data-custom-block-color','');
+    const backgrounds=['--bg','--panel2','--side'].map(property=>styles.getPropertyValue(property).trim());
+    const accent=readableAccent(settings.accent,[panel,...backgrounds],dark);
+    root.style.setProperty('--accent',accent);
+    root.style.setProperty('--accent-fill',settings.accent);
+    root.style.setProperty('--accentink',contrast(settings.accent,'#ffffff')>=contrast(settings.accent,'#000000')?'#ffffff':'#000000');
+    root.style.setProperty('--accentbg','color-mix(in srgb, var(--accent) 15%, var(--bg))');
     document.querySelectorAll('input[data-appearance-color]').forEach(input=>{
       const key=input.dataset.appearanceColor;
-      const value=settings[key]||(key==='accent'?fallbackAccent:base);
+      const value=settings[key];
       if(input.value!==value)input.value=value;
       input.nextElementSibling.textContent=value.toUpperCase();
     });

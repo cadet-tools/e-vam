@@ -1377,3 +1377,183 @@ html[data-custom-block-color] .plan-cell:not(.muted-cell) {
 #profilePasswordMessage:empty {
   display: none;
 }
+
+#installGuide {
+  width: min(420px, calc(100% - 24px));
+}
+
+.install-icon {
+  display: block;
+  margin-bottom: 12px;
+}
+
+#installSteps {
+  padding-inline-start: 22px;
+  color: var(--muted);
+}
+
+#installSteps li + li {
+  margin-top: 8px;
+}
+
+.install-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.install-actions button {
+  flex: 1;
+  min-height: 44px;
+}
+
+.install-settings {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+a.brand {
+  color: inherit;
+  text-decoration: none;
+}
+
+a.brand:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+
+html[data-session-restore] #loginScreen :is(#authTitle, #authIntro, #authForm, .auth-links) {
+  display: none !important;
+}
+
+html[data-session-restore] #restoreTitle {
+  display: block !important;
+}
+
+#restoreTitle {
+  display: none;
+}
+
+.primary {
+  background: var(--accent-fill, var(--accent));
+}
+
+#loginInfo,
+#view > .info-panel {
+  width: min(100% - 24px, 760px);
+  margin-inline: auto;
+}
+
+#view > .info-panel {
+  width: min(100%, 760px);
+}
+
+.info-panel [data-info-section] {
+  margin-top: 16px;
+}
+
+.info-panel h2 {
+  margin-top: 14px;
+}
+
+.info-panel p {
+  line-height: 1.65;
+}
+
+html[data-session-restore] #loginScreen .info-links {
+  visibility: hidden;
+}
+
+.startup-screen {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 20;
+  padding: 18px;
+  background: var(--wallpaper, none), var(--bg);
+  text-align: center;
+}
+
+body:has(.startup-screen:not([hidden])) > :is(#loginScreen, #appShell) {
+  visibility: hidden;
+}
+
+.startup-content {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+
+.startup-brand img {
+  display: block;
+  width: clamp(68px, 16vw, 88px);
+  height: auto;
+}
+
+.startup-content p {
+  margin: 0;
+}
+
+.connection-header {
+  position: relative;
+  --connection-color: var(--green);
+  border-bottom-color: color-mix(in srgb, var(--connection-color) 45%, var(--border));
+}
+
+.connection-header[data-connection="pending"] {
+  --connection-color: var(--warn);
+}
+
+.connection-header:is([data-connection="offline"], [data-connection="unavailable"]) {
+  --connection-color: var(--danger);
+}
+
+.connection-header #connection {
+  color: var(--connection-color);
+}
+
+.connection-header::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: var(--connection-color);
+  opacity: .7;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .startup-brand {
+    animation: startup-appear 550ms cubic-bezier(.2,.75,.25,1) both;
+  }
+
+  .startup-brand img {
+    animation: startup-float 2.8s ease-in-out 550ms infinite;
+  }
+
+  .connection-header::after {
+    animation: connection-pulse 3s ease-out infinite;
+  }
+
+  @keyframes startup-appear {
+    0% { opacity: 0; transform: scale(.24); }
+    40% { opacity: 1; }
+    100% { opacity: 1; transform: scale(1); }
+  }
+
+  @keyframes startup-float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-5px); }
+  }
+
+  @keyframes connection-pulse {
+    0% { transform: scaleX(0); opacity: 0; }
+    15% { opacity: .9; }
+    65%, 100% { transform: scaleX(1); opacity: 0; }
+  }
+}

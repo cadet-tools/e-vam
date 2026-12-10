@@ -5,6 +5,22 @@ const url=String(window.EVAM_CONFIG?.url||'').trim();
 const valid=/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url);
 let token='',challenge='',loading=false,mode='login',restoreController=null;
 const message=(m,error=false)=>{$('loginMessage').textContent=m;$('loginMessage').classList.toggle('error',error)};
+const startup=$('startup');
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+let startupShownAt=performance.now();
+function showStartup(text){
+  if(startup.hidden)startupShownAt=performance.now();
+  $('startupStatus').textContent=text;
+  startup.hidden=false;
+}
+async function hideStartup(){
+  const elapsed=performance.now()-startupShownAt;
+  if(!startup.hidden&&!reducedMotion.matches&&elapsed<550){
+    await new Promise(resolve=>setTimeout(resolve,550-elapsed));
+  }
+  startup.hidden=true;
+}
+
 function revealPassword(button,visible){
   $(button.dataset.target).type=visible?'text':'password';
   button.textContent=visible?'Slēpt':'Rādīt';
@@ -32,21 +48,82 @@ window.EVAM_logout=async()=>{
     window.EVAM_expire('Izrakstījies šajā ierīcē. Serverī sesija beigsies automātiski.',true);
   }
 };
-async function enter(x){if(x.version!==5)throw Error('Serverim nepieciešama E-VAM V5 versija. Sazinies ar administratoru.');if(!x.ok||!x.course||!x.state||!x.user||!Array.isArray(x.users))throw Error(x.error||'Serveris neatgrieza nepieciešamos datus.');const sessionToken=x.token||token;if(!sessionToken)throw Error('Nav sesijas atslēgas.');window.EVAM_BOOT={course:x.course,state:x.state,rev:x.rev,user:x.user,users:x.users};await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='app.js?v=5.1.6';script.onload=()=>window.EVAM_BOOT.ready?resolve():reject(Error('Darba vidi neizdevās inicializēt. Pārlādē lapu un mēģini vēlreiz.'));script.onerror=()=>reject(Error('Neizdevās ielādēt app.js.'));document.body.appendChild(script)}).finally(()=>{delete window.EVAM_BOOT});token=sessionToken;try{sessionStorage.setItem(storageKey,token)}catch{}$('loginScreen').hidden=true;$('appShell').hidden=false;}
+async function enter(x){if(x.version!==5)throw Error('Serverim nepieciešama E-VAM V5 versija. Sazinies ar administratoru.');if(!x.ok||!x.course||!x.state||!x.user||!Array.isArray(x.users))throw Error(x.error||'Serveris neatgrieza nepieciešamos datus.');const sessionToken=x.token||token;if(!sessionToken)throw Error('Nav sesijas atslēgas.');showStartup('Ielādē darba vidi…');window.EVAM_BOOT={course:x.course,state:x.state,rev:x.rev,user:x.user,users:x.users};await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='app.js?v=5.1.7';script.onload=()=>window.EVAM_BOOT.ready?resolve():reject(Error('Darba vidi neizdevās inicializēt. Pārlādē lapu un mēģini vēlreiz.'));script.onerror=()=>reject(Error('Neizdevās ielādēt app.js.'));document.body.appendChild(script)}).finally(()=>{delete window.EVAM_BOOT});token=sessionToken;try{sessionStorage.setItem(storageKey,token)}catch{}$('loginScreen').hidden=true;$('appShell').hidden=false;}
 const views={login:['Pieslēgties','','Pieslēgties'],first:['Izveido savu paroli','Pirmā pieslēgšanās. Pirms piekļuves darba videi nomaini pagaidu paroli.','Saglabāt un pieslēgties'],change:['Mainīt paroli','Ievadi darba e-pastu, pašreizējo un jauno E-VAM paroli.','Mainīt paroli'],forgot:['Atjaunot paroli','Ievadi darba e-pastu. Uz reģistrēto adresi tiks nosūtīts vienreizējs kods.','Nosūtīt kodu'],recover:['Ievadi atjaunošanas kodu','Kods ir derīgs 15 minūtes. Pēc tam izveido jaunu paroli.','Atjaunot paroli']};
 function field(wrap,ids,on){$(wrap).hidden=!on;ids.forEach(id=>{$(id).required=on;$(id).disabled=!on||loading})}
 function display(){const v=views[mode];$('authTitle').textContent=v[0];$('authIntro').textContent=v[1];$('authIntro').hidden=mode==='login';$('loginSubmit').textContent=loading?'Notiek apstrāde…':v[2];$('loginSubmit').disabled=loading||!valid;
-field('emailField',['username'],mode!=='first');field('currentField',['password'],['login','change'].includes(mode));field('codeField',['recoveryCode'],mode==='recover');field('newFields',['newPassword','confirmPassword'],['first','change','recover'].includes(mode));$('currentLabel').textContent=mode==='change'?'Pašreizējā parole':'Parole';$('loginLinks').hidden=mode!=='login';$('backLinks').hidden=mode==='login';$('recoveryLinks').hidden=mode!=='recover';document.querySelectorAll('.auth-link,.reveal').forEach(b=>b.disabled=loading)}
+field('emailField',['username'],mode!=='first');field('currentField',['password'],['login','change'].includes(mode));field('codeField',['recoveryCode'],mode==='recover');field('newFields',['newPassword','confirmPassword'],['first','change','recover'].includes(mode));$('currentLabel').textContent=mode==='change'?'Pašreizējā parole':'Parole';$('loginLinks').hidden=mode!=='login';$('backLinks').hidden=mode==='login';$('recoveryLinks').hidden=mode!=='recover';document.querySelectorAll('.auth-link:not(#cancelRestore),.reveal').forEach(b=>b.disabled=loading)}
 function lock(on){loading=on;display()}
 function clearPasswords(){['password','newPassword','confirmPassword','recoveryCode'].forEach(id=>$(id).value='');document.querySelectorAll('.reveal').forEach(button=>revealPassword(button,false))}
 function go(v,msg=''){if(v!=='first')challenge='';mode=v;clearPasswords();display();message(msg);}
 $('forgotLink').onclick=()=>go('forgot');$('changeLink').onclick=()=>go('change');$('backLink').onclick=()=>go('login');$('resendLink').onclick=()=>go('forgot');
 $('authForm').onsubmit=async e=>{e.preventDefault();if(loading||!valid)return;const username=$('username').value.trim().toLowerCase(),password=$('password').value,newPassword=$('newPassword').value,code=$('recoveryCode').value.trim();const m=mode;if(['first','change','recover'].includes(m)){if(newPassword!==$('confirmPassword').value){message('Jaunās paroles nesakrīt.',true);return}if(newPassword.length<14||newPassword.trim()!==newPassword){message('Jaunajai parolei jābūt vismaz 14 rakstzīmēm, bez atstarpēm sākumā vai beigās.',true);return}}
-lock(true);message('Pārbauda…');const slow=setTimeout(()=>message('Serveris atbild lēnāk nekā parasti. Pārbaude vēl notiek…'),6000);try{let x;if(m==='login'){x=await request('login',{username,password});if(x.code==='BUSY'){message('Serveris aizņemts. Atkārto savienojumu…');await new Promise(r=>setTimeout(r,700));x=await request('login',{username,password});}if(!x.ok)throw Error(x.error);if(x.mustChange){if(!x.challenge)throw Error('Serveris neatgrieza paroles maiņas atļauju.');challenge=x.challenge;go('first');return}if(!x.user?.email)throw Error('Serveris neatgrieza lietotāja datus.');clearPasswords();await enter(x)}else if(m==='first'){x=await request('finishFirst',{challenge,newPassword});if(!x.ok)throw Error(x.error);challenge='';clearPasswords();await enter(x)}else if(m==='change'){x=await request('changeLogin',{username,password,newPassword});if(!x.ok)throw Error(x.error);go('login','Parole nomainīta. Pieslēdzies ar jauno paroli.')}else if(m==='forgot'){x=await request('requestRecovery',{username});if(!x.ok)throw Error(x.error);go('recover',x.message)}else if(m==='recover'){x=await request('recover',{username,code,newPassword});if(!x.ok)throw Error(x.error);go('login','Parole atjaunota. Pieslēdzies ar jauno paroli.')}}catch(err){message(err.message,true)}finally{clearTimeout(slow);lock(false)}};
-$('cancelRestore').onclick=()=>{const c=restoreController;restoreController=null;c?.abort();erase();$('cancelRestore').hidden=true;lock(false);message('Ievadi e-pastu un paroli.');$('username').focus()};
-(async()=>{display();try{
-  const savedNotice=sessionStorage.getItem(loginNoticeKey);
-  sessionStorage.removeItem(loginNoticeKey);
-  if(savedNotice){const {notice,error}=JSON.parse(savedNotice);message(notice,error)}
-}catch{}if(!valid){message('Lapa vēl nav savienota ar serveri. Administratoram jāiestata config.js.',true);return}try{sessionStorage.removeItem('evam-session-v2');token=sessionStorage.getItem(storageKey)||''}catch{}if(!token)return;const c=new AbortController();restoreController=c;lock(true);$('cancelRestore').hidden=false;message('Atjauno sesiju…');const slow=setTimeout(()=>{if(restoreController===c)message('Serveris atbild lēnāk. Vari pieslēgties no jauna.')},6000);try{const x=await request('bootstrap',{},c.signal);if(restoreController!==c)return;if(!x.ok){if(x.code==='AUTH')erase();throw Error(x.error||'Sesiju neizdevās atjaunot.')}if(!x.user?.email)throw Error('Serveris neatgrieza lietotāja datus.');$('cancelRestore').hidden=true;await enter(x)}catch(e){if(restoreController!==c)return;token='';message('Pieslēdzies vēlreiz. '+e.message,true)}finally{clearTimeout(slow);if(restoreController===c){restoreController=null;$('cancelRestore').hidden=true;lock(false)}}})();
+lock(true);message('Pārbauda…');const slow=setTimeout(()=>message('Serveris atbild lēnāk nekā parasti. Pārbaude vēl notiek…'),6000);try{let x;if(m==='login'){x=await request('login',{username,password});if(x.code==='BUSY'){message('Serveris aizņemts. Atkārto savienojumu…');await new Promise(r=>setTimeout(r,700));x=await request('login',{username,password});}if(!x.ok)throw Error(x.error);if(x.mustChange){if(!x.challenge)throw Error('Serveris neatgrieza paroles maiņas atļauju.');challenge=x.challenge;go('first');return}if(!x.user?.email)throw Error('Serveris neatgrieza lietotāja datus.');clearPasswords();await enter(x)}else if(m==='first'){x=await request('finishFirst',{challenge,newPassword});if(!x.ok)throw Error(x.error);challenge='';clearPasswords();await enter(x)}else if(m==='change'){x=await request('changeLogin',{username,password,newPassword});if(!x.ok)throw Error(x.error);go('login','Parole nomainīta. Pieslēdzies ar jauno paroli.')}else if(m==='forgot'){x=await request('requestRecovery',{username});if(!x.ok)throw Error(x.error);go('recover',x.message)}else if(m==='recover'){x=await request('recover',{username,code,newPassword});if(!x.ok)throw Error(x.error);go('login','Parole atjaunota. Pieslēdzies ar jauno paroli.')}}catch(err){message(err.message,true)}finally{clearTimeout(slow);lock(false);await hideStartup()}};
+function finishRestore(){
+  restoreController=null;
+  $('cancelRestore').hidden=true;
+  $('cancelStartupRestore').hidden=true;
+  lock(false);
+  delete document.documentElement.dataset.sessionRestore;
+  hideStartup().then(()=>document.dispatchEvent(new Event('evam-session-ready')));
+}
+
+$('cancelRestore').onclick=$('cancelStartupRestore').onclick=()=>{
+  restoreController?.abort();
+  erase();
+  message('Ievadi e-pastu un paroli.');
+  finishRestore();
+  $('username').focus();
+};
+
+async function restoreSession(){
+  display();
+  try{
+    const savedNotice=sessionStorage.getItem(loginNoticeKey);
+    sessionStorage.removeItem(loginNoticeKey);
+    if(savedNotice){const {notice,error}=JSON.parse(savedNotice);message(notice,error)}
+  }catch{}
+  if(!valid){
+    message('Lapa vēl nav savienota ar serveri. Administratoram jāiestata config.js.',true);
+    finishRestore();
+    return;
+  }
+  try{
+    sessionStorage.removeItem('evam-session-v2');
+    token=sessionStorage.getItem(storageKey)||'';
+  }catch{}
+  if(!token){
+    finishRestore();
+    return;
+  }
+
+  const controller=new AbortController();
+  restoreController=controller;
+  document.documentElement.dataset.sessionRestore='pending';
+  lock(true);
+  $('cancelRestore').hidden=false;
+  $('cancelStartupRestore').hidden=false;
+  showStartup('Atjauno sesiju…');
+  const slow=setTimeout(()=>{if(restoreController===controller)showStartup('Serveris atbild lēnāk nekā parasti.')},6000);
+  try{
+    const result=await request('bootstrap',{},controller.signal);
+    if(restoreController!==controller)return;
+    if(!result.ok){
+      if(result.code==='AUTH')erase();
+      throw Error(result.error||'Sesiju neizdevās atjaunot.');
+    }
+    if(!result.user?.email)throw Error('Serveris neatgrieza lietotāja datus.');
+    $('cancelRestore').hidden=true;
+    $('cancelStartupRestore').hidden=true;
+    await enter(result);
+  }catch(error){
+    if(restoreController!==controller)return;
+    token='';
+    message('Pieslēdzies vēlreiz. '+error.message,true);
+  }finally{
+    clearTimeout(slow);
+    if(restoreController===controller)finishRestore();
+  }
+}
+restoreSession();
 })();

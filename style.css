@@ -1960,17 +1960,44 @@ body:has(.startup-screen:not([hidden])) > :is(#loginScreen, #appShell) {
   min-width: 0;
 }
 
-#slotForm input[type="datetime-local"] {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
+.slot-date-time {
   min-width: 0;
-  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
-#slotForm input[type="datetime-local"]::-webkit-date-and-time-value {
+.slot-date-time legend {
+  padding: 0;
+  font-weight: 650;
+}
+
+.slot-date-time-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+#slotForm .slot-date-time-fields :is(input[type="date"], input[type="time"]) {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.slot-date-time-fields input::-webkit-date-and-time-value {
   min-width: 0;
   text-align: start;
+}
+
+@media (max-width: 420px) {
+  .slot-date-time-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
 }
 
 .tool-option-search {
@@ -2054,4 +2081,11 @@ body:has(.startup-screen:not([hidden])) > :is(#loginScreen, #appShell) {
 
 .slot-block-topics small {
   display: block;
+}
+
+.plan-month-empty {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--muted);
 }

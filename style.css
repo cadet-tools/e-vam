@@ -1939,3 +1939,119 @@ body:has(.startup-screen:not([hidden])) > :is(#loginScreen, #appShell) {
     grid-column: 2;
   }
 }
+
+.overview-actions {
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 760px) {
+  .overview-actions {
+    width: 100%;
+  }
+
+  .overview-actions > button {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+}
+
+#slotForm .field {
+  min-width: 0;
+}
+
+#slotForm input[type="datetime-local"] {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+#slotForm input[type="datetime-local"]::-webkit-date-and-time-value {
+  min-width: 0;
+  text-align: start;
+}
+
+.tool-option-search {
+  width: 100%;
+  min-width: 0;
+  margin-bottom: 8px;
+}
+
+.tool-options [hidden],
+.tool-option-empty[hidden] {
+  display: none;
+}
+
+.overview-topic-card {
+  display: block;
+}
+
+.overview-topic-summary {
+  display: grid;
+  flex: 1;
+  gap: 7px;
+  min-width: 0;
+}
+
+.overview-topic-list {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.overview-topic-list button {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 8px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.tool-option-group.tool-block-options {
+  display: block;
+  padding: 0 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.tool-block-options:not([open]) > .fold-summary {
+  margin: 0;
+}
+
+.tool-block-items {
+  display: grid;
+  gap: 5px;
+  padding: 0 0 8px;
+}
+
+.tool-option-group.tool-block-options[hidden] {
+  display: none;
+}
+
+
+.slot-block-topics {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.slot-block-topics summary {
+  cursor: pointer;
+  color: var(--text);
+}
+
+.slot-block-topics ul {
+  display: grid;
+  gap: 7px;
+  margin: 8px 0;
+  padding-inline-start: 18px;
+}
+
+.slot-block-topics small {
+  display: block;
+}

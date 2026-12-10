@@ -1,5 +1,5 @@
 'use strict';
-const evamAppRelease='5.1.21';
+const evamAppRelease='5.1.22';
 const evamPageRelease=document.querySelector('meta[name="evam-release"]')?.content;
 if(evamPageRelease!==evamAppRelease){
   const recovery=new URL(location.href);
@@ -119,20 +119,56 @@ function styleSelects(root){
     sync();
     button.onclick=()=>{
       let index=0;
+      const foldGroups=select.hasAttribute('data-option-fold');
       const options=[...select.children].map(node=>{
         const option=el=>{
           const i=index++;
           return `<button type="button" class="tool-option" data-option="${i}" aria-pressed="${el.selected}"
             ${el.disabled||node.disabled?'disabled':''}>${E(el.textContent)}</button>`;
         };
-        return node.tagName==='OPTGROUP'
-          ?`<div class="tool-option-group" role="group" aria-label="${E(node.label)}"><small>${E(node.label)}</small>${[...node.children].map(option).join('')}</div>`
-          :option(node);
+        if(node.tagName!=='OPTGROUP')return option(node);
+        const items=[...node.children].map(option).join('');
+        if(foldGroups)return `<details class="tool-option-group tool-block-options" aria-label="${E(node.label)}">
+          <summary class="fold-summary">${E(node.label)}</summary><div class="tool-block-items">${items}</div></details>`;
+        return `<div class="tool-option-group" role="group" aria-label="${E(node.label)}"><small>${E(node.label)}</small>${items}</div>`;
       }).join('');
-      openTool(label,`<div class="tool-options">${options}</div><button type="button" class="ghost tool-cancel">Atcelt</button>`);
-      const choices=[...$('toolBody').querySelectorAll('button[data-option]:enabled')];
+      const searchLabel=select.dataset.optionSearch;
+      openTool(label,`${searchLabel?`<input type="search" class="tool-option-search" aria-label="${E(searchLabel)}" placeholder="${E(searchLabel)}">`:''}
+        <div class="tool-options">${options}</div>${searchLabel?'<p class="tool-option-empty" hidden>Temats nav atrasts.</p>':''}
+        <button type="button" class="ghost tool-cancel">Atcelt</button>`);
+      const body=$('toolBody');
+      const choices=[...body.querySelectorAll('button[data-option]:enabled')];
+      const groups=[...body.querySelectorAll('.tool-option-group')];
+      const visibleChoices=()=>choices.filter(choice=>!choice.hidden&&!choice.closest('[hidden], details:not([open])'));
       const selected=choices.find(item=>Number(item.dataset.option)===select.selectedIndex);
-      (selected||choices[0])?.focus();
+      const search=body.querySelector('.tool-option-search');
+      (search||selected||choices[0])?.focus();
+      if(search){
+        let openBeforeSearch;
+        search.oninput=()=>{
+          const query=searchable(search.value.trim());
+          const terms=query.split(/\s+/).filter(Boolean);
+          if(query&&!openBeforeSearch)openBeforeSearch=groups.map(group=>group.open);
+          for(const choice of choices){
+            const group=choice.closest('.tool-option-group');
+            const label=group?.getAttribute('aria-label')||'';
+            const searchableText=searchable(`${label} ${choice.textContent.trim()}`);
+            choice.hidden=!terms.every(term=>searchableText.includes(term));
+          }
+          groups.forEach((group,i)=>{
+            group.hidden=!group.querySelector('button:not([hidden])');
+            if(foldGroups&&query)group.open=!group.hidden;
+            else if(foldGroups&&openBeforeSearch)group.open=openBeforeSearch[i];
+          });
+          if(!query)openBeforeSearch=undefined;
+          body.querySelector('.tool-option-empty').hidden=choices.some(choice=>!choice.hidden);
+        };
+        search.onkeydown=event=>{
+          if(event.key!=='ArrowDown')return;
+          event.preventDefault();
+          visibleChoices()[0]?.focus();
+        };
+      }
       for(const choice of choices)choice.onclick=()=>{
         const next=Number(choice.dataset.option);
         toolDialog.close();
@@ -140,12 +176,14 @@ function styleSelects(root){
         select.selectedIndex=next;
         select.dispatchEvent(new Event('change',{bubbles:true}));
       };
-      $('toolBody').querySelector('.tool-options').onkeydown=event=>{
-        const current=choices.indexOf(document.activeElement);
-        const next={ArrowDown:current+1,ArrowUp:current-1,Home:0,End:choices.length-1}[event.key];
+      body.querySelector('.tool-options').onkeydown=event=>{
+        const visible=visibleChoices();
+        const current=visible.indexOf(document.activeElement);
+        if(current<0)return;
+        const next={ArrowDown:current+1,ArrowUp:current-1,Home:0,End:visible.length-1}[event.key];
         if(next===undefined)return;
         event.preventDefault();
-        choices[Math.max(0,Math.min(next,choices.length-1))]?.focus();
+        visible[Math.max(0,Math.min(next,visible.length-1))]?.focus();
       };
       $('toolBody').querySelector('.tool-cancel').onclick=()=>toolDialog.close();
     };
@@ -621,13 +659,13 @@ function tasks(){
   const planned=S.slots.filter(s=>s.status==='Plānots');
   const own=planned.filter(s=>s.person===auth.name&&!s.external);
   const next=own.filter(s=>s.date&&s.date>=now).sort(orderSlots)[0];
-  const incomplete=own.filter(s=>!s.date||(!rowBy(s.lesson)&&s.date>=now)).sort(orderSlots);
+  const incomplete=own.filter(s=>!s.date||(!slotBlock(s.lesson)&&!rowBy(s.lesson)&&s.date>=now)).sort(orderSlots);
   const theoryTopics=new Set(theories.flatMap(rowTopics));
   const missing=allTopics.filter(t=>theoryTopics.has(t.id)&&topicPeople(t.block,t.id).includes(auth.name)
     &&!tDone(t.id)&&!recordsFor(t.id).length);
   const related=planned.filter(s=>(s.person===auth.name||s.original===auth.name)&&(!s.date||s.date>=now));
   const changes=related.filter(s=>s.external||s.person!==s.original||S.meta?.['slot:'+s.id]).sort(orderSlots);
-  const slotTitle=s=>rowBy(s.lesson)?names(rowBy(s.lesson)):`${s.month} · ${s.number}. reize`;
+  const slotTitle=s=>slotBlock(s.lesson)||rowBy(s.lesson)?slotTopic(s):`${s.month} · ${s.number}. reize`;
   const slotItem=(s,detail,action)=>`<div class="task-item"><div>
     <b>${E(slotTitle(s))}</b><small>${E(detail)}</small></div>
     <button class="ghost" ${s.person===auth.name?'data-slot':'data-task-schedule'}="${E(s.person===auth.name?s.id:s.month)}">${action}</button></div>`;
@@ -662,12 +700,16 @@ function overview(){
     const block=C.blocks[b];
     const total=block.topics.length;
     const complete=block.topics.filter(t=>tDone(t.id)).length;
-    return `<article class="overview-card">
-      <div class="overview-card-title"><span class="blockcode">${E(b)}.</span><h3>${E(block.name)}</h3></div>
+    const heading=`<span class="overview-topic-summary">
+      <span class="overview-card-title"><span class="blockcode">${E(b)}.</span><strong>${E(block.name)}</strong></span>
       <small>${E(blockPeople(b).join(', ')||'Atbildīgie nav noteikti')}</small>
-      <div class="overview-card-progress"><small>${complete}/${total} apakštēmas</small>
-        <div class="progress" aria-hidden="true"><i style="width:${total?100*complete/total:0}%"></i></div></div>
-    </article>`;
+      <span class="overview-card-progress"><small>${complete}/${total} apakštēmas</small>
+        <span class="progress" aria-hidden="true"><i style="width:${total?100*complete/total:0}%"></i></span></span>
+    </span>`;
+    const topics=`<ul class="overview-topic-list">${block.topics.map(topic=>`<li><button class="ghost" type="button" data-topic-records="${E(topic.id)}">
+      <span><b>${E(topic.id)}.</b> ${E(topic.name)}</span><small>${E(topicPeople(b,topic.id).join(', ')||'Instruktors nav noteikts')} · ${E(tStatus(topic.id))}</small>
+    </button></li>`).join('')}</ul>`;
+    return folded('overview-topic:'+b,'overview-card overview-topic-card',heading,topics,{block:b,desktopOpen:false});
   }).join('');
   const instructorCards=PEOPLE.map(person=>{
     const assigned=allTopics.filter(t=>topicPeople(t.block,t.id).includes(person)).length;
@@ -679,7 +721,10 @@ function overview(){
         <div class="progress" aria-hidden="true"><i style="width:${allTopics.length?100*assigned/allTopics.length:0}%"></i></div></div>
     </article>`;
   }).join('');
-  return `<div class="hero"><div><div class="eyebrow">KOPĪGS PLĀNS · VIENS SATURS</div><h2>E-VAM mācību procesa koordinēšana</h2><p>Tematu atbildība, nodarbību ieraksti un aizvietošana vienuviet.</p></div><button class="primary" data-page="plan">Atvērt plānu →</button></div>
+  return `<div class="hero"><div><div class="eyebrow">KOPĪGS PLĀNS · VIENS SATURS</div><h2>E-VAM mācību procesa koordinēšana</h2><p>Tematu atbildība, nodarbību ieraksti un aizvietošana vienuviet.</p></div><div class="actions overview-actions">
+    <button class="primary" type="button" data-add-slot="planned">＋ Pievienot nodarbību</button>
+    <button class="ghost" type="button" data-page="plan">Atvērt plānu →</button>
+  </div></div>
     <div class="stats">${stats.map(([label,value,description])=>`<div class="stat"><small>${label}</small><div class="value">${value}</div><small>${description}</small></div>`).join('')}</div>
     <div class="layout overview-layout">
       ${folded('overview-blocks','panel','<span class="fold-heading">Mācību bloku pārskats</span>',
@@ -782,7 +827,7 @@ function topicWorkRow(t,entries){
     ${updated('topic:'+t.id)}${updated('topicState:'+t.id)}
   </article>`;
 }
-function scheduleCard(s,editable=true){const r=rowBy(s.lesson),date=s.date?s.date.split('T'):[],actualMonth=s.date?new Date(s.date+'Z').toLocaleString('lv-LV',{timeZone:'UTC',month:'short'}):'';return `<article class="slot calendar-card" data-person-color="${PEOPLE.indexOf(s.person)}"><div class="cell-top"><div class="date-tile"><b>${date[0]?E(date[0].slice(8)):'—'}</b><small>${E(actualMonth||s.month)}</small></div><div class="grow"><span class="pill ${s.status==='Novadīts'?'good':''}">${E(slotStatus(s))}</span><small>${s.number}. reize · ${E(scheduleDate(s))}</small></div></div><div class="slot-person"><small>${s.status==='Novadīts'?'Nodarbību vadīja':'Plānotais vadītājs'}</small><h3>${E(effective(s))}</h3>${s.external?`<span class="pill warn">Ārējais aizvietotājs</span><small>Plānotais: ${E(s.person)}</small>`:s.original&&s.person!==s.original?`<span class="pill warn">Aizvietots</span><small>Pirms maiņas: ${E(s.original)}</small>`:''}</div><div class="slot-topic"><small>Temats</small><h3>${r?E(names(r)):'Temats vēl nav izvēlēts'}</h3><small>${r?E(K[r.kind])+' · '+E(r.month):'Izvēlies tematiskā plāna pozīciju'}</small>${s.note?`<p class="slot-note">${E(s.note)}</p>`:''}</div>${updated('slot:'+s.id)}${editable?`<div class="actions">${s.person===auth.name&&needsOutcome(s)?`<button class="primary" data-slot-outcome="${E(s.id)}">Atzīmēt norisi</button>`:''}<button data-slot="${E(s.id)}">Labot grafiku</button><button class="ghost" data-swap="${E(s.id)}" ${s.status!=='Plānots'?'disabled':''}>⇄ Aizvietot</button></div>`:''}</article>`}
+function scheduleCard(s,editable=true){const r=rowBy(s.lesson),block=slotBlock(s.lesson),date=s.date?s.date.split('T'):[],actualMonth=s.date?new Date(s.date+'Z').toLocaleString('lv-LV',{timeZone:'UTC',month:'short'}):'';return `<article class="slot calendar-card" data-person-color="${PEOPLE.indexOf(s.person)}"><div class="cell-top"><div class="date-tile"><b>${date[0]?E(date[0].slice(8)):'—'}</b><small>${E(actualMonth||s.month)}</small></div><div class="grow"><span class="pill ${s.status==='Novadīts'?'good':''}">${E(slotStatus(s))}</span><small>${s.number}. reize · ${E(scheduleDate(s))}</small></div></div><div class="slot-person"><small>${s.status==='Novadīts'?'Nodarbību vadīja':'Plānotais vadītājs'}</small><h3>${E(effective(s))}</h3>${s.external?`<span class="pill warn">Ārējais aizvietotājs</span><small>Plānotais: ${E(s.person)}</small>`:s.original&&s.person!==s.original?`<span class="pill warn">Aizvietots</span><small>Pirms maiņas: ${E(s.original)}</small>`:''}</div><div class="slot-topic"><small>Temats</small><h3>${E(slotTopic(s))}</h3>${block?slotBlockTopics(block):`<small>${r?E(K[r.kind])+' · '+E(r.month):'Izvēlies tematiskā plāna pozīciju'}</small>`}${s.note?`<p class="slot-note">${E(s.note)}</p>`:''}</div>${updated('slot:'+s.id)}${editable?`<div class="actions">${s.person===auth.name&&needsOutcome(s)?`<button class="primary" data-slot-outcome="${E(s.id)}">Atzīmēt norisi</button>`:''}<button data-slot="${E(s.id)}">Labot grafiku</button><button class="ghost" data-swap="${E(s.id)}" ${s.status!=='Plānots'?'disabled':''}>⇄ Aizvietot</button></div>`:''}</article>`}
 const orderSlots=(a,b)=>(a.date||'9999').localeCompare(b.date||'9999')||a.id.localeCompare(b.id);
 function scheduleMonth(month,slots,{scope,selected,editable=true,personal=false}){
   if(selected&&month!==selected)return '';
@@ -800,9 +845,7 @@ function personalSchedule(){const person=profilePerson||auth.name,own=person===a
 function personalTopics(person,slots,assigned){
   const topicSlots=new Map();
   for(const slot of slots.filter(s=>!s.external&&['Plānots','Novadīts'].includes(s.status)).sort(orderSlots)){
-    const lesson=rowBy(slot.lesson);
-    if(!lesson)continue;
-    for(const id of rowTopics(lesson)){
+    for(const id of slotTopicIds(slot.lesson)){
       if(!topicSlots.has(id))topicSlots.set(id,[]);
       topicSlots.get(id).push(slot);
     }
@@ -842,7 +885,30 @@ const rigaDateTime=new Intl.DateTimeFormat('sv-SE',{
 
 const rigaNow=()=>rigaDateTime.format(new Date()).replace(' ','T');
 const needsOutcome=slot=>slot.status==='Plānots'&&Boolean(slot.date)&&slot.date<=rigaNow();
-const slotTopic=slot=>rowBy(slot.lesson)?names(rowBy(slot.lesson)):'Temats nav izvēlēts';
+const blockSlotPrefix='block:';
+function slotBlock(value){
+  if(typeof value!=='string'||!value.startsWith(blockSlotPrefix))return '';
+  const key=value.slice(blockSlotPrefix.length);
+  return Object.prototype.hasOwnProperty.call(C.blocks,key)?key:'';
+}
+function slotTopicIds(value,state=S){
+  const block=slotBlock(value);
+  if(block)return C.blocks[block].topics.map(topic=>topic.id);
+  const row=rowBy(value);
+  return row?(state.rowTopics?.[row.id]??row.topics):[];
+}
+function slotTopic(slot){
+  const block=slotBlock(slot.lesson);
+  if(block)return `${block}. ${C.blocks[block].name}`;
+  const row=rowBy(slot.lesson);
+  return row?names(row):'Temats nav izvēlēts';
+}
+function slotBlockTopics(block){
+  const topics=C.blocks[block].topics;
+  return `<details class="slot-block-topics"><summary>Apakštēmas (${topics.length})</summary>
+    <ul>${topics.map(topic=>`<li><b>${E(topic.id)}.</b> ${E(topic.name)}
+      <small>${E(topicPeople(block,topic.id).join(', ')||'Instruktors nav noteikts')}</small></li>`).join('')}</ul></details>`;
+}
 const slotStatus=slot=>slot.status==='Atcelts'&&slot.date&&slot.date<=rigaNow()?'Nav novadīts':slot.status;
 
 function editRecord(id='',topics=[]){
@@ -889,7 +955,101 @@ function editRecord(id='',topics=[]){
       await change(d=>{delete d.recordLibrary[id]}))closeModal();
   };
 }
-function editSlot(id){let s=S.slots.find(x=>x.id===id);const creating=!s;if(!s)s={id:uid(),person:auth.name,original:auth.name,number:1,month:personalMonth||calendarMonth||defaultMonth,date:'',lesson:'',status:'Plānots',note:'',external:''};const mine=C.rows.filter(r=>rowPeople(r).includes(s.person)),others=C.rows.filter(r=>!mine.includes(r));const o=r=>[r.id,`${r.month} #${r.number} · ${names(r)} (${K[r.kind]})`];modal('Nodarbības reize',`<p><b>${E(effective(s))}</b> · plāna mēnesis: ${E(s.month)} · ${s.number}. reize</p><form id="slotForm"><label class="field">Faktiskais datums un laiks (Latvijas laiks)<input type="datetime-local" id="sd" ${creating?'required':''} value="${E(s.date)}"></label><label class="field">Temats<select id="sl"><option value="">Nav izvēlēts</option>${mine.length?`<optgroup label="Instruktoram piešķirtās pozīcijas">${opts(mine.map(o),s.lesson)}</optgroup>`:''}<optgroup label="Pārējās tematiskā plāna pozīcijas">${opts(others.map(o),s.lesson)}</optgroup></select></label><label class="field">Statuss<select id="ss">${opts([['Plānots','Plānots'],['Novadīts','Novadīts'],['Atcelts',s.date&&s.date<=rigaNow()?'Nav novadīts':'Atcelts']],s.status)}</select></label><label class="field">Piezīme<textarea id="sn" maxlength="500" placeholder="Papildu informācija par nodarbību">${E(s.note||'')}</textarea></label><div class="actions"><button class="primary">Saglabāt grafiku</button>${creating?'':'<button type="button" class="ghost" id="deleteSlot">Dzēst nodarbību</button>'}</div></form>`);$('slotForm').onsubmit=async e=>{e.preventDefault();let vals={date:$('sd').value,lesson:$('sl').value,status:$('ss').value,note:$('sn').value.trim()};if(vals.date)vals.month=monthOf(vals.date);if(creating&&!vals.date)return;if(await change(d=>{if(creating){const number=1+Math.max(0,...d.slots.filter(x=>x.person===s.person&&x.month===vals.month).map(x=>x.number));d.slots.push({...s,...vals,number})}else Object.assign(d.slots.find(x=>x.id===id),vals)})){if(vals.month){if(page==='mine')personalMonth=vals.month;else if(page==='calendar')calendarMonth=vals.month;}closeModal();render()}};if($('deleteSlot'))$('deleteSlot').onclick=async()=>{if(await confirmRemoval('Dzēst nodarbību?',scheduleDate(s)+' · Nodarbība tiks noņemta no kopīgā grafika.')&&await change(d=>{d.slots=d.slots.filter(x=>x.id!==id)}))closeModal()}}
+function openPlannedSlot(){
+  const now=rigaNow();
+  const distance=slot=>slot.date?Math.abs(Date.parse(slot.date+'Z')-Date.parse(now+'Z')):Infinity;
+  const choices=S.slots.filter(slot=>slot.status==='Plānots'&&slot.person===auth.name&&!slot.external)
+    .sort((a,b)=>(distance(a)-distance(b))||orderSlots(a,b));
+  editSlot(choices[0]?.id||'',choices);
+}
+
+function editSlot(id,planned=[],recordingDraft=''){
+  const existing=S.slots.find(slot=>slot.id===id);
+  if(id&&!existing)return;
+  const creating=!existing;
+  const slot=existing||{id:uid(),person:auth.name,original:auth.name,number:1,
+    month:page==='calendar'?(calendarMonth||defaultMonth):page==='mine'?(personalMonth||defaultMonth):defaultMonth,
+    date:'',lesson:'',status:'Plānots',note:'',external:''};
+  const position=row=>[row.id,`${row.month} #${row.number} · ${names(row)} (${K[row.kind]})`];
+  const blockOptions=blockKeys.map(block=>{
+    const rows=C.rows.filter(row=>row.block===block);
+    const topicCount=C.blocks[block].topics.length;
+    if(!rows.length&&!topicCount)return '';
+    const own=row=>rowPeople(row).includes(slot.person);
+    rows.sort((a,b)=>Number(own(b))-Number(own(a)));
+    const choices=rows.map(position);
+    if(topicCount)choices.unshift([blockSlotPrefix+block,`Viss bloks · ${C.blocks[block].name} (${topicCount} apakštēmas)`]);
+    return `<optgroup label="${E(block+'. '+C.blocks[block].name)}">${opts(choices,slot.lesson)}</optgroup>`;
+  }).join('');
+  modal('Nodarbības reize',`<p><b>${E(effective(slot))}</b>${creating?'':` · ${slot.number}. reize`}</p><form id="slotForm">
+    ${planned.length?`<label class="field">Ieplānotā nodarbība<select id="slotSource">${opts(planned.map(item=>[item.id,`${scheduleDate(item)} · ${slotTopic(item)}`]),id,'＋ Jauna nodarbība')}</select></label>`:''}
+    <label class="field">Datums un laiks (Latvijas laiks)<input type="datetime-local" id="sd" ${creating?'required':''} value="${E(slot.date)}"></label>
+    <label class="field">Temats<select id="sl" data-option-search="Meklēt tematu" data-option-fold><option value="">Nav izvēlēts</option>${blockOptions}</select></label>
+    <div id="slotSelectedBlock"></div>
+    <label class="field">Statuss<select id="ss">${opts([['Plānots','Plānots'],['Novadīts','Novadīts'],['Atcelts',slot.date&&slot.date<=rigaNow()?'Nav novadīts':'Atcelts']],slot.status)}</select></label>
+    <label class="field">Moodle ieraksta saite <small>Nav obligāta</small><input type="url" id="slotRecording" maxlength="600" placeholder="https://…" value="${E(recordingDraft)}"></label>
+    <label class="field">Piezīme<textarea id="sn" maxlength="500" placeholder="Papildu informācija par nodarbību">${E(slot.note||'')}</textarea></label>
+    <div class="actions"><button class="primary">Saglabāt grafiku</button>${creating?'':'<button type="button" class="ghost" id="deleteSlot">Dzēst nodarbību</button>'}</div>
+  </form>`);
+  if($('slotSource'))$('slotSource').onchange=event=>editSlot(event.target.value,planned,$('slotRecording').value);
+  const paintBlock=()=>{
+    const block=slotBlock($('sl').value);
+    $('slotSelectedBlock').innerHTML=block?slotBlockTopics(block):'';
+  };
+  $('sl').addEventListener('change',paintBlock);
+  paintBlock();
+  $('slotForm').onsubmit=event=>{
+    event.preventDefault();
+    const values={date:$('sd').value,lesson:$('sl').value,status:$('ss').value,note:$('sn').value.trim()};
+    if(values.date)values.month=monthOf(values.date);
+    if(creating&&!values.date)return;
+    const enteredURL=$('slotRecording').value.trim();
+    const url=moodleRecordingURL(enteredURL)||enteredURL;
+    const lesson=rowBy(values.lesson);
+    if(url&&(!safeLink(url)||url===moodleActivity)){
+      toast('Ielīmē konkrētā ieraksta atskaņošanas saiti.');return;
+    }
+    if(url&&!slotTopicIds(values.lesson).length){
+      toast('Izvēlies tematu ar piesaistītu apakštēmu, lai saglabātu ierakstu.');return;
+    }
+    const recordId=uid();
+    if(change(d=>{
+      if(creating){
+        const number=1+Math.max(0,...d.slots.filter(item=>item.person===slot.person&&item.month===values.month).map(item=>item.number));
+        d.slots.push({...slot,...values,number});
+      }else{
+        const current=d.slots.find(item=>item.id===id);
+        if(!eq(slot,current))throw Error('Grafiks ir mainījies. Atver nodarbību vēlreiz.');
+        Object.assign(current,values);
+      }
+      if(url){
+        const topicIds=slotTopicIds(values.lesson,d);
+        const origins=lesson?[String(lesson.id)]:[];
+        const title=slotBlock(values.lesson)?slotTopic(values):topicIds.map(topicTitle).join(' / ');
+        d.recordLibrary??={};
+        const found=Object.entries(d.recordLibrary).find(([,record])=>record.url===url||moodleRecordingURL(record.url)===url);
+        if(found){
+          const [,record]=found;
+          record.topics=[...new Set([...record.topics,...topicIds])];
+          record.origins=[...new Set([...(record.origins||[]),...origins])];
+        }else{
+          d.recordLibrary[recordId]={title:title.slice(0,120),url,
+            people:[effective(slot)],topics:topicIds,origins,aliases:[],review:false};
+        }
+        for(const topic of topicIds){if(['Nav sākts','Procesā'].includes(d.topicStates?.[topic]))delete d.topicStates[topic]}
+      }
+    })){
+      if(values.month&&page==='mine')personalMonth=values.month;
+      if(values.month&&page==='calendar')calendarMonth=values.month;
+      closeModal();render();
+    }
+  };
+  if($('deleteSlot'))$('deleteSlot').onclick=async()=>{
+    if(await confirmRemoval('Dzēst nodarbību?',scheduleDate(slot)+' · Nodarbība tiks noņemta no kopīgā grafika.')&&
+      await change(d=>{d.slots=d.slots.filter(item=>item.id!==id)}))closeModal();
+  };
+}
+
 function resolveSlot(id,status){
   if(change(d=>{
     const slot=d.slots.find(s=>s.id===id);
@@ -1135,7 +1295,7 @@ document.addEventListener('keydown',event=>{
 });
 
 function exportCSV(){let rows=[['Mēnesis','Nr.','Bloks','Temats','Veids','Instruktors','Statuss'],...C.rows.map(r=>[r.month,r.number,r.block,names(r),K[r.kind],owner(r),status(r)])];const csv='\ufeff'+rows.map(r=>r.map(s=>'"'+String(s).replace(/"/g,'""')+'"').join(';')).join('\r\n'),u=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));let a=document.createElement('a');a.href=u;a.download='eVAM-tematiskais-plans.csv';a.click();URL.revokeObjectURL(u)}
-function bind(){document.querySelectorAll('[data-slot-outcome]').forEach(button=>button.onclick=()=>slotOutcome(button.dataset.slotOutcome));document.querySelectorAll('[data-task-schedule]').forEach(button=>button.onclick=()=>{calendarMonth=button.dataset.taskSchedule;calendarPerson='';navigate('calendar')});document.querySelectorAll('[data-new-record]').forEach(e=>e.onclick=()=>editRecord('',[e.dataset.newRecord]));document.querySelectorAll('[data-record-edit]').forEach(e=>e.onclick=()=>editRecord(e.dataset.recordEdit));document.querySelectorAll('[data-topic-state]').forEach(e=>e.onchange=()=>{const t=e.dataset.topicState,v=e.value;change(d=>{d.topicStates[t]=v})});document.querySelectorAll('[data-add-slot]').forEach(e=>e.onclick=()=>editSlot(''));const goMonth=(month,focusId)=>{
+function bind(){document.querySelectorAll('[data-slot-outcome]').forEach(button=>button.onclick=()=>slotOutcome(button.dataset.slotOutcome));document.querySelectorAll('[data-task-schedule]').forEach(button=>button.onclick=()=>{calendarMonth=button.dataset.taskSchedule;calendarPerson='';navigate('calendar')});document.querySelectorAll('[data-new-record]').forEach(e=>e.onclick=()=>editRecord('',[e.dataset.newRecord]));document.querySelectorAll('[data-record-edit]').forEach(e=>e.onclick=()=>editRecord(e.dataset.recordEdit));document.querySelectorAll('[data-topic-state]').forEach(e=>e.onchange=()=>{const t=e.dataset.topicState,v=e.value;change(d=>{d.topicStates[t]=v})});document.querySelectorAll('[data-add-slot]').forEach(e=>e.onclick=()=>e.dataset.addSlot==='planned'?openPlannedSlot():editSlot(''));const goMonth=(month,focusId)=>{
   filterMonth=month;
   render();
   const control=$(focusId);

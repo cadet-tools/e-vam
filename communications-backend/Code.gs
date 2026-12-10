@@ -345,7 +345,6 @@ function validateCourseReferences(state,course,previous){
 
 const evamPlanMonths = ['Septembris','Oktobris','Novembris','Decembris','Janvāris','Februāris','Marts','Aprīlis','Maijs','Jūnijs','Jūlijs','Augusts'];
 const evamPlanKinds = {T:'Teorija / ieraksts',P:'Prakse',PS:'Prakse + paškontrole',K:'Konsultācija + pārbaudes darbs',ALL:'Prakse + paškontrole + konsultācija + pārbaude'};
-const evamPlanColumns = ['ID','Mēnesis','Stunda','Bloka kods','Bloka nosaukums','Apakštēmas kods','Apakštēmas nosaukums','Nodarbības veids'];
 const evamPlanCode = /^\d{1,3}(?:\.\d{1,3}){0,3}$/;
 
 function evamNormalizeCourse(course){
@@ -375,7 +374,7 @@ function evamNormalizeCourse(course){
     const position=`${month} · ${number}. stunda`;
     if(!Number.isSafeInteger(id)||id<1||rowIds.has(id))throw Error(`Stundas ID ${row.id??'nav norādīts'} jābūt unikālam pozitīvam skaitlim.`);
     if(!evamPlanMonths.includes(month)||!Number.isSafeInteger(number)||number<1||positions.has(position))throw Error(`Pārbaudi mēnesi un stundas numuru (${position}).`);
-    if(!Object.hasOwn(blocks,block)||!Object.hasOwn(evamPlanKinds,kind))throw Error(`Pārbaudi bloku un nodarbības veidu (${position}).`);
+    if(!Object.prototype.hasOwnProperty.call(blocks,block)||!Object.prototype.hasOwnProperty.call(evamPlanKinds,kind))throw Error(`Pārbaudi bloku un nodarbības veidu (${position}).`);
     const allowed=new Set(blocks[block].topics.map(topic=>topic.id));
     if(!Array.isArray(row.topics))throw Error(`Pārbaudi apakštēmu sarakstu (${position}).`);
     const topics=[...new Set(row.topics.map(topic=>String(topic).trim()))];
@@ -389,82 +388,3 @@ function evamNormalizeCourse(course){
   if(JSON.stringify(result).length>42000)throw Error('Importētais plāns pārsniedz glabātuves apjomu.');
   return result;
 }
-
-function evamPlanCSV(course){
-  const lines=[evamPlanColumns];
-  const usedTopics=new Set();
-  const usedBlocks=new Set();
-  for(const row of course.rows){
-    const block=course.blocks[row.block];
-    usedBlocks.add(row.block);
-    const topics=row.topics.length?row.topics:[''];
-    for(const id of topics){
-      usedTopics.add(id);
-      lines.push([row.id,row.month,row.number,row.block,block.name,id,block.topics.find(topic=>topic.id===id)?.name||'',row.kind]);
-    }
-  }
-  for(const [code,block] of Object.entries(course.blocks)){
-    const unused=block.topics.filter(topic=>!usedTopics.has(topic.id));
-    for(const topic of unused)lines.push(['','','',code,block.name,topic.id,topic.name,'']);
-    if(!usedBlocks.has(code)&&!block.topics.length)lines.push(['','','',code,block.name,'','','']);
-  }
-  return '\ufeff'+lines.map(line=>line.map(value=>{
-    const text=String(value);
-    const safe=/^[=+@-]/.test(text)?"'"+text:text;
-    return '"'+safe.replace(/"/g,'""')+'"';
-  }).join(';')).join('\r\n');
-}
-
-function evamImportCourse(text){
-  const input=text.replace(/^\ufeff/,'').trim();
-  if(!input)throw Error('Fails ir tukšs.');
-  if(input.startsWith('{')){
-    let data;
-    try{data=JSON.parse(input)}
-    catch{throw Error('JSON fails nav derīgs.')}
-    return evamNormalizeCourse(data);
-  }
-  const delimiter=input.split('\n',1)[0].includes(';')?';':',';
-  const entries=[];
-  let row=[],value='',quoted=false;
-  for(let i=0;i<input.length;i++){
-    const char=input[i];
-    if(char==='"'){
-      if(quoted&&input[i+1]==='"'){value+='"';i++}
-      else quoted=!quoted;
-    }else if(!quoted&&char===delimiter){row.push(value);value=''}
-    else if(!quoted&&(char==='\n'||char==='\r')){
-      if(char==='\r'&&input[i+1]==='\n')i++;
-      row.push(value);entries.push(row);row=[];value='';
-    }else value+=char;
-  }
-  if(quoted)throw Error('Pārbaudi pēdiņas CSV failā.');
-  row.push(value);entries.push(row);
-  const columns=entries.shift();
-  if(columns.length!==evamPlanColumns.length||columns.some((name,i)=>name.trim()!==evamPlanColumns[i])){
-    throw Error('CSV kolonnu nosaukumi neatbilst gada plāna veidnei.');
-  }
-  const blocks={};
-  const rows=new Map();
-  for(const line of entries){
-    if(line.every(cell=>!cell.trim()))continue;
-    if(line.length!==evamPlanColumns.length)throw Error('Kādā CSV rindā trūkst kolonnas.');
-    const [id,month,number,block,blockName,topicId,topicName,kind]=line.map(cell=>cell.trim().replace(/^'(?=[=+@-])/ ,''));
-    if(!evamPlanCode.test(block))throw Error(`Nederīgs bloka kods: ${block}.`);
-    const item=blocks[block]??={name:blockName,topics:[]};
-    if(item.name!==blockName)throw Error(`Blokam ${block} failā ir vairāki nosaukumi.`);
-    if(topicId){
-      const topic=item.topics.find(entry=>entry.id===topicId);
-      if(topic&&topic.name!==topicName)throw Error(`Apakštēmai ${topicId} failā ir vairāki nosaukumi.`);
-      if(!topic)item.topics.push({id:topicId,name:topicName});
-    }
-    if(!id&&!month&&!number&&!kind)continue;
-    const record=rows.get(id)??{id,month,number,block,kind,topics:[]};
-    if(record.month!==month||record.number!==number||record.block!==block||record.kind!==kind)throw Error(`Pārbaudi atkārtoto stundas ID ${id}.`);
-    if(topicId)record.topics.push(topicId);
-    rows.set(id,record);
-  }
-  return evamNormalizeCourse({blocks,rows:[...rows.values()]});
-}
-
-if(typeof window!=='undefined')window.EVAM_coursePlan={months:evamPlanMonths,kinds:evamPlanKinds,normalize:evamNormalizeCourse,importFile:evamImportCourse,toCSV:evamPlanCSV};

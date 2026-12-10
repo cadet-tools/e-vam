@@ -1,5 +1,5 @@
 'use strict';
-const evamAppRelease='5.1.23';
+const evamAppRelease='5.1.26';
 const evamPageRelease=document.querySelector('meta[name="evam-release"]')?.content;
 if(evamPageRelease!==evamAppRelease){
   const recovery=new URL(location.href);
@@ -62,7 +62,7 @@ const status=r=>S.lessons[r.id]?.status||'Nav sākts';
 const isDone=r=>['Ieraksts gatavs','Pabeigts'].includes(status(r));
 const opts=(items,v,placeholder='')=>`${placeholder?`<option value="">${E(placeholder)}</option>`:''}${items.map(x=>{let [val,txt]=Array.isArray(x)?x:[x,x];return `<option value="${E(val)}" ${String(v)===String(val)?'selected':''}>${E(txt)}</option>`}).join('')}`;
 const icon=(d)=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
-const pages=[['overview','Pārskats','M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z'],['plan','Tematiskais plāns','M4 5h16v15H4z M4 10h16 M9 5v15 M15 5v15'],['blocks','Tēmas un instruktori','M3 5h7l2 2h9v13H3z'],['calendar','Nodarbību grafiks','M4 5h16v15H4z M8 3v4 M16 3v4 M4 10h16'],['tasks','Mani uzdevumi','M4 6l2 2 4-4 M12 6h8 M4 12l2 2 4-4 M12 12h8 M4 18l2 2 4-4 M12 18h8'],['mine','Mans grafiks','M4 5h16v15H4z M8 3v4 M16 3v4 M4 10h16 M8 15l2 2 4-4'],['users','Lietotāji','M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8a4 4 0 0 0 0 8 M17 11a4 4 0 0 0 0-8'],['settings','Iestatījumi','M4 6h16 M4 12h16 M4 18h16 M8 4v4 M16 10v4 M10 16v4'],['log','Izmaiņu vēsture','M3 12a9 9 0 1 0 3-7 M3 4v6h6 M12 7v5l4 2']];
+const pages=[['overview','Pārskats','M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z'],['mine','Mans grafiks','M4 5h16v15H4z M8 3v4 M16 3v4 M4 10h16 M8 15l2 2 4-4'],['tasks','Mani uzdevumi','M4 6l2 2 4-4 M12 6h8 M4 12l2 2 4-4 M12 12h8 M4 18l2 2 4-4 M12 18h8'],['calendar','Nodarbību grafiks','M4 5h16v15H4z M8 3v4 M16 3v4 M4 10h16'],['plan','Tematiskais plāns','M4 5h16v15H4z M4 10h16 M9 5v15 M15 5v15'],['blocks','Tēmas un instruktori','M3 5h7l2 2h9v13H3z'],['users','Lietotāji','M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8a4 4 0 0 0 0 8 M17 11a4 4 0 0 0 0-8'],['log','Izmaiņu vēsture','M3 12a9 9 0 1 0 3-7 M3 4v6h6 M12 7v5l4 2'],['settings','Iestatījumi','M4 6h16 M4 12h16 M4 18h16 M8 4v4 M16 10v4 M10 16v4']];
 function toast(t){$('toast').textContent=t;$('toast').classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').classList.remove('show'),4000)}
 const toolDialog=$('toolDialog');
 function openTool(title,body){
@@ -296,7 +296,7 @@ const editing=()=>$('modal').open||toolDialog.open||$('installGuide').open||$('p
 window.EVAM_hasUnsavedWork=()=>busy||$('modal').open||toolDialog.open||$('profilePassword')?.open||
   [...document.querySelectorAll('textarea[data-note]')].some(note=>note.value!==note.defaultValue);
 
-async function refresh(silent=false){if(!auth||busy||queue.length||reading||editing()||document.hidden||window.EVAM_network.offline())return;reading=true;if(!online)paintSync();try{const x=await api('read',{schema:5,rev});if(x.code==='AUTH'){window.EVAM_expire();return}if(!x.ok)throw Error(x.error);online=true;if(!busy&&!queue.length&&!editing()&&x.state&&x.rev>rev){confirmed=x.state;rev=x.rev;rebuild();safeRender()}else paintSync()}catch(e){online=false;paintSync();if(!silent)toast('Sinhronizācija neizdevās: '+e.message)}finally{reading=false;paintSync();if(queue.length)flush()}}
+async function refresh(silent=false){if(!auth||busy||queue.length||reading||editing()||(document.hidden&&!deviceNotifications.needsPolling())||window.EVAM_network.offline())return;reading=true;if(!online)paintSync();try{const x=await api('read',{schema:5,rev});if(x.code==='AUTH'){window.EVAM_expire();return}if(!x.ok)throw Error(x.error);online=true;if(!busy&&!queue.length&&!editing()&&x.state&&x.rev>rev){confirmed=x.state;rev=x.rev;rebuild();safeRender()}else paintSync()}catch(e){online=false;paintSync();if(!silent)toast('Sinhronizācija neizdevās: '+e.message)}finally{reading=false;paintSync();if(queue.length)flush()}}
 function change(mut,msg){
   try{
     const draft=clone(S);
@@ -365,7 +365,7 @@ async function flush(){
         checkedServer=false;
       }
     });
-    if(!queue.length&&!paused)toast('Saglabāts visiem instruktoriem');
+    if(!queue.length&&!paused){toast('Saglabāts visiem instruktoriem');syncPushSchedule()}
   }catch{
     online=false;
     retry=true;
@@ -524,6 +524,12 @@ function settings(){
     </div>
   </div>
     <section class="panel install-settings">
+      <div><h2>Ierīces paziņojumi</h2>
+        <label class="device-notification-switch"><input id="enableDeviceNotifications" type="checkbox" role="switch"> Atļaut paziņojumus ierīcē</label>
+        <p id="deviceNotificationStatus" role="status"></p></div>
+      <button type="button" class="ghost" id="testDeviceNotification" disabled>Nosūtīt testa paziņojumu</button>
+    </section>
+    <section class="panel install-settings">
       <div><h2>E-VAM lietotne</h2><p>Pievieno sākuma ekrānam vai lietotņu izvēlnei.</p></div>
       <button type="button" class="ghost" data-install-instructions>Instalēšanas instrukcija</button>
     </section>
@@ -582,7 +588,7 @@ function initials(name){
 }
 
 function render(){rememberFolds();renderPending=false;syncScheduleNotifications();document.body.dataset.page=page;const pageTitle=page==='info'?'Informācija':page==='notifications'?'Paziņojumi':pages.find(x=>x[0]===page)[1];$('navCurrent').textContent=pageTitle;$('nav').innerHTML=pages.map(([id,n,d])=>`<button data-page="${id}" title="${E(n)}" aria-label="${E(n)}" ${page===id?'aria-current="page"':''} class="${page===id?'active':''}">${icon(d)}<span>${n}</span></button>`).join('');$('heading').textContent=page==='mine'&&profilePerson&&profilePerson!==auth.name?'Instruktora grafiks':pageTitle;$('account').textContent=initials(auth.name);$('account').title=auth.name;$('account').setAttribute('aria-label','Mans profils: '+auth.name);paintSync();
-$('view').innerHTML=page==='info'?window.EVAM_information.content(infoSection):({overview,plan,blocks,calendar,tasks,settings,mine:personalSchedule,log,users:usersPage,notifications:notificationPage})[page]();document.querySelectorAll('button[data-page]').forEach(x=>x.onclick=()=>navigate(x.dataset.page));bind();bindAccountSettings();styleSelects($('view'));window.EVAM_appearance.apply();setTimeout(showOutcomeReminder,0)}
+$('view').innerHTML=page==='info'?window.EVAM_information.content(infoSection):({overview,plan,blocks,calendar,tasks,settings,mine:personalSchedule,log,users:usersPage,notifications:notificationPage})[page]();document.querySelectorAll('button[data-page]').forEach(x=>x.onclick=()=>navigate(x.dataset.page));bind();bindAccountSettings();deviceNotifications.bind();styleSelects($('view'));window.EVAM_appearance.apply();setTimeout(showOutcomeReminder,0)}
 function openTopic(id){
   filterTopic=id;
   recordBlock='';
@@ -1180,6 +1186,18 @@ function swapInternal(slot,held){
   update();
 }
 
+
+const deviceNotifications=window.EVAM_deviceNotifications.create(String(auth.id),()=>openNotification());
+let disconnectDevice, pushSyncPending=false;
+window.EVAM_suspendDeviceNotifications=()=>disconnectDevice??=deviceNotifications.disconnect(true);
+
+async function syncPushSchedule(){
+  if(!window.EVAM_communications||!window.EVAM_CONFIG.pushPublicKey||pushSyncPending||window.EVAM_network.offline())return;
+  pushSyncPending=true;
+  try{await window.EVAM_communications('communicationsSync')}
+  catch{}finally{pushSyncPending=false}
+}
+
 const notificationKey='evam-notifications:'+auth.id;
 const legacyScheduleKey='evam-schedule-notices:'+auth.id;
 let notificationMessages=[];
@@ -1213,7 +1231,9 @@ function syncScheduleNotifications(){
     let legacy=new Map();
     try{legacy=new Map(JSON.parse(localStorage.getItem(legacyScheduleKey)||'[]'));localStorage.removeItem(legacyScheduleKey)}catch{}
     const read=changes.every(change=>legacy.get(change.id)===assignments.get(change.id));
-    notificationMessages.unshift({id:uid(),read,received:new Date().toISOString(),changes});
+    const notice={id:uid(),read,received:new Date().toISOString(),changes};
+    notificationMessages.unshift(notice);
+    if(!read)deviceNotifications.notify('notifications',notice.id);
     notificationMessages=notificationMessages.slice(0,100);
   }
   if(changes.length||!eq([...assignments],[...notificationAssignments])){
@@ -1318,6 +1338,18 @@ function bind(){document.querySelectorAll('[data-slot-outcome]').forEach(button=
   (control.disabled?$('fm').nextElementSibling:focusId==='fm'?control.nextElementSibling:control).focus({preventScroll:true});
 };if($('fm'))$('fm').onchange=e=>goMonth(e.target.value,'fm');if($('prevMonth'))$('prevMonth').onclick=()=>goMonth(planMonths[planMonths.indexOf(filterMonth)-1],'prevMonth');if($('nextMonth'))$('nextMonth').onclick=()=>goMonth(planMonths[planMonths.indexOf(filterMonth)+1],'nextMonth');for(const [id,set] of [['fb',v=>filterBlock=v],['recordBlock',v=>{recordBlock=v;filterTopic=''}],['fp',v=>filterPerson=v],['fk',v=>filterKind=v],['cm',v=>calendarMonth=v],['cp',v=>calendarPerson=v],['pm',v=>personalMonth=v],['ft',v=>{filterTopic=v;recordBlock=''}]])if($(id))$(id).onchange=e=>{set(e.target.value);render()};if($('recordSearch'))$('recordSearch').onsubmit=e=>{e.preventDefault();query=$('search').value.trim();render()};if($('csv'))$('csv').onclick=exportCSV;document.querySelectorAll('[data-profile-schedule]').forEach(e=>e.onclick=()=>openProfileSchedule(e.dataset.profileSchedule));document.querySelectorAll('[data-topic-records]').forEach(e=>e.onclick=()=>openTopic(e.dataset.topicRecords));document.querySelectorAll('[data-topic]').forEach(e=>e.onclick=()=>editTopic(e.dataset.block,e.dataset.topic));document.querySelectorAll('[data-owner]').forEach(e=>e.onchange=()=>{let b=e.dataset.owner,v=e.value;change(d=>{if(v)d.owners[b]=v;else delete d.owners[b]},`${b}. bloks — ${v||'atbildīgais noņemts'}`)});document.querySelectorAll('[data-save-note]').forEach(e=>e.onclick=async()=>{let b=e.dataset.saveNote,v=document.querySelector(`[data-note="${b}"]`).value;if(!v.trim()&&S.blockNotes[b]&&!await confirmRemoval('Dzēst piezīmi?',C.blocks[b].name))return;change(d=>{if(v.trim())d.blockNotes[b]=v;else delete d.blockNotes[b]},`${b}. bloka piezīme aktualizēta`)});document.querySelectorAll('[data-edit]').forEach(e=>e.onclick=()=>edit(Number(e.dataset.edit)));document.querySelectorAll('[data-slot]').forEach(e=>e.onclick=()=>editSlot(e.dataset.slot));document.querySelectorAll('[data-swap]').forEach(e=>e.onclick=()=>swap(e.dataset.swap))}
 $('modal').addEventListener('close',()=>setTimeout(showOutcomeReminder,0));
-syncQueue();render();window.EVAM_BOOT.ready=true;setTimeout(showOutcomeReminder,0);setInterval(showOutcomeReminder,15000);setTimeout(()=>{if(queue.length)flush()},0);setInterval(()=>{if(queue.length)flush();else refresh(true)},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh(true)});window.addEventListener('focus',()=>refresh(true));
+syncQueue();render();window.EVAM_BOOT.ready=true;
+const deviceNotice=new URL(location.href);
+if(deviceNotice.searchParams.has('deviceNotice')){
+  deviceNotice.searchParams.delete('deviceNotice');
+  history.replaceState(history.state,'',deviceNotice);
+  openNotification();
+}
+syncPushSchedule();
+if(window.EVAM_communications&&window.EVAM_CONFIG.pushPublicKey){
+  setInterval(()=>{if(!document.hidden)syncPushSchedule()},30000);
+  window.EVAM_network.subscribe(offline=>{if(!offline)syncPushSchedule()});
+}
+setTimeout(showOutcomeReminder,0);setInterval(showOutcomeReminder,15000);setTimeout(()=>{if(queue.length)flush()},0);setInterval(()=>{if(queue.length)flush();else refresh(true)},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh(true)});window.addEventListener('focus',()=>refresh(true));
 
 }

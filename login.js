@@ -1,6 +1,6 @@
 'use strict';
 (()=>{
-const release='5.1.23';
+const release='5.1.26';
 const refreshParameter='evam-refresh';
 
 function refreshRelease(){
@@ -54,17 +54,23 @@ function revealPassword(button,visible){
 document.querySelectorAll('.reveal').forEach(button=>{
   button.onclick=()=>revealPassword(button,$(button.dataset.target).type==='password');
 });
-async function request(action,extra={},externalSignal){if(window.EVAM_network?.offline()||navigator.onLine===false)throw Error('Nav interneta savienojuma.');if(!valid)throw Error('Nav konfigurēta Apps Script /exec adrese.');const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000),cancel=()=>controller.abort();externalSignal?.addEventListener('abort',cancel,{once:true});if(externalSignal?.aborted)cancel();try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({action,...extra,...(token?{token}:{})}),redirect:'follow',credentials:'omit',cache:'no-store',signal:controller.signal});if(!r.ok)throw Error('Servera HTTP kļūda '+r.status+'.');const data=await r.json();if(!data||typeof data.ok!=='boolean')throw Error('Serveris neatgrieza derīgu atbildi.');return data}catch(e){if(externalSignal?.aborted)throw Error('Atcelts.');if(e.name==='AbortError')throw Error('Serveris neatbildēja 30 sekundēs. Mēģini vēlreiz; parole nav jāatiestata.');if(e instanceof SyntaxError)throw Error('Darba vide šobrīd nav pieejama. Mēģini vēlreiz vēlāk.');if(e instanceof TypeError)throw Error('Neizdevās izveidot savienojumu. Mēģini vēlreiz.');throw e}finally{clearTimeout(timer);externalSignal?.removeEventListener('abort',cancel)}}
-window.EVAM_request=request;
+async function request(action,extra={},externalSignal,target=url){if(window.EVAM_network?.offline()||navigator.onLine===false)throw Error('Nav interneta savienojuma.');if(!valid)throw Error('Nav konfigurēta Apps Script /exec adrese.');const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000),cancel=()=>controller.abort();externalSignal?.addEventListener('abort',cancel,{once:true});if(externalSignal?.aborted)cancel();try{const r=await fetch(target,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({action,...extra,...(token?{token}:{})}),redirect:'follow',credentials:'omit',cache:'no-store',signal:controller.signal});if(!r.ok)throw Error('Servera HTTP kļūda '+r.status+'.');const data=await r.json();if(!data||typeof data.ok!=='boolean')throw Error('Serveris neatgrieza derīgu atbildi.');return data}catch(e){if(externalSignal?.aborted)throw Error('Atcelts.');if(e.name==='AbortError')throw Error('Serveris neatbildēja 30 sekundēs. Mēģini vēlreiz; parole nav jāatiestata.');if(e instanceof SyntaxError)throw Error('Darba vide šobrīd nav pieejama. Mēģini vēlreiz vēlāk.');if(e instanceof TypeError)throw Error('Neizdevās izveidot savienojumu. Mēģini vēlreiz.');throw e}finally{clearTimeout(timer);externalSignal?.removeEventListener('abort',cancel)}}
+window.EVAM_request=(action,extra,signal)=>request(action,extra,signal);
+const communicationsUrl=String(window.EVAM_CONFIG?.communicationsUrl||'').trim();
+if(/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(communicationsUrl)){
+  window.EVAM_communications=(action,extra)=>request(action,extra,undefined,communicationsUrl);
+}
 function erase(){token='';challenge='';try{sessionStorage.removeItem(storageKey);sessionStorage.removeItem('evam-session-v2')}catch{}}
 const loginNoticeKey='evam-login-notice';
-window.EVAM_expire=(notice='',error=false)=>{
+window.EVAM_expire=async(notice='',error=false)=>{
+  try{await window.EVAM_suspendDeviceNotifications?.()}catch{}
   erase();
   if(notice)try{sessionStorage.setItem(loginNoticeKey,JSON.stringify({notice,error}))}catch{}
   $('appShell').hidden=true;
   location.reload();
 };
 window.EVAM_logout=async()=>{
+  try{await window.EVAM_suspendDeviceNotifications?.()}catch{}
   try{
     const result=await request('logout');
     if(!result.ok&&result.code!=='AUTH')throw Error(result.error);

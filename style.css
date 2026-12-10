@@ -1557,3 +1557,13 @@ body:has(.startup-screen:not([hidden])) > :is(#loginScreen, #appShell) {
     65%, 100% { transform: scaleX(1); opacity: 0; }
   }
 }
+
+#loginConnection {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--connection-line, var(--border));
+}
+
+#loginConnection #loginOffline {
+  margin: 6px 0 0;
+  color: var(--connection-color);
+}

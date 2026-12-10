@@ -1,5 +1,23 @@
 'use strict';
 (()=>{
+const release='5.1.8';
+const refreshParameter='evam-refresh';
+
+function refreshRelease(){
+  const url=new URL(location.href);
+  if(url.searchParams.get(refreshParameter)===release)return false;
+  url.searchParams.set(refreshParameter,release);
+  location.replace(url.href);
+  return true;
+}
+
+if(document.querySelector('meta[name="evam-release"]')?.content!==release){
+  if(!refreshRelease()){
+    const output=document.getElementById('loginMessage');
+    if(output)output.textContent='E-VAM faili vēl tiek atjaunoti. Pārlādē lapu pēc brīža.';
+  }
+  return;
+}
 const $=id=>document.getElementById(id), storageKey='evam-session-v3';
 const url=String(window.EVAM_CONFIG?.url||'').trim();
 const valid=/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url);
@@ -29,7 +47,7 @@ function revealPassword(button,visible){
 document.querySelectorAll('.reveal').forEach(button=>{
   button.onclick=()=>revealPassword(button,$(button.dataset.target).type==='password');
 });
-async function request(action,extra={},externalSignal){if(!valid)throw Error('Nav konfigurēta Apps Script /exec adrese.');const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000),cancel=()=>controller.abort();externalSignal?.addEventListener('abort',cancel,{once:true});if(externalSignal?.aborted)cancel();try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({action,...extra,...(token?{token}:{})}),redirect:'follow',credentials:'omit',cache:'no-store',signal:controller.signal});if(!r.ok)throw Error('Servera HTTP kļūda '+r.status+'.');const data=await r.json();if(!data||typeof data.ok!=='boolean')throw Error('Serveris neatgrieza derīgu atbildi.');return data}catch(e){if(externalSignal?.aborted)throw Error('Atcelts.');if(e.name==='AbortError')throw Error('Serveris neatbildēja 30 sekundēs. Mēģini vēlreiz; parole nav jāatiestata.');if(e instanceof SyntaxError)throw Error('Darba vide šobrīd nav pieejama. Mēģini vēlreiz vēlāk.');if(e instanceof TypeError)throw Error('Neizdevās izveidot savienojumu. Mēģini vēlreiz.');throw e}finally{clearTimeout(timer);externalSignal?.removeEventListener('abort',cancel)}}
+async function request(action,extra={},externalSignal){if(window.EVAM_network?.offline()||navigator.onLine===false)throw Error('Nav interneta savienojuma.');if(!valid)throw Error('Nav konfigurēta Apps Script /exec adrese.');const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000),cancel=()=>controller.abort();externalSignal?.addEventListener('abort',cancel,{once:true});if(externalSignal?.aborted)cancel();try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({action,...extra,...(token?{token}:{})}),redirect:'follow',credentials:'omit',cache:'no-store',signal:controller.signal});if(!r.ok)throw Error('Servera HTTP kļūda '+r.status+'.');const data=await r.json();if(!data||typeof data.ok!=='boolean')throw Error('Serveris neatgrieza derīgu atbildi.');return data}catch(e){if(externalSignal?.aborted)throw Error('Atcelts.');if(e.name==='AbortError')throw Error('Serveris neatbildēja 30 sekundēs. Mēģini vēlreiz; parole nav jāatiestata.');if(e instanceof SyntaxError)throw Error('Darba vide šobrīd nav pieejama. Mēģini vēlreiz vēlāk.');if(e instanceof TypeError)throw Error('Neizdevās izveidot savienojumu. Mēģini vēlreiz.');throw e}finally{clearTimeout(timer);externalSignal?.removeEventListener('abort',cancel)}}
 window.EVAM_request=request;
 function erase(){token='';challenge='';try{sessionStorage.removeItem(storageKey);sessionStorage.removeItem('evam-session-v2')}catch{}}
 const loginNoticeKey='evam-login-notice';
@@ -48,7 +66,55 @@ window.EVAM_logout=async()=>{
     window.EVAM_expire('Izrakstījies šajā ierīcē. Serverī sesija beigsies automātiski.',true);
   }
 };
-async function enter(x){if(x.version!==5)throw Error('Serverim nepieciešama E-VAM V5 versija. Sazinies ar administratoru.');if(!x.ok||!x.course||!x.state||!x.user||!Array.isArray(x.users))throw Error(x.error||'Serveris neatgrieza nepieciešamos datus.');const sessionToken=x.token||token;if(!sessionToken)throw Error('Nav sesijas atslēgas.');showStartup('Ielādē darba vidi…');window.EVAM_BOOT={course:x.course,state:x.state,rev:x.rev,user:x.user,users:x.users};await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='app.js?v=5.1.7';script.onload=()=>window.EVAM_BOOT.ready?resolve():reject(Error('Darba vidi neizdevās inicializēt. Pārlādē lapu un mēģini vēlreiz.'));script.onerror=()=>reject(Error('Neizdevās ielādēt app.js.'));document.body.appendChild(script)}).finally(()=>{delete window.EVAM_BOOT});token=sessionToken;try{sessionStorage.setItem(storageKey,token)}catch{}$('loginScreen').hidden=true;$('appShell').hidden=false;}
+function loadApplication(){
+  return new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.src='app.js?v='+release;
+    const scriptURL=new URL(script.src);
+    let initializationError;
+    const capture=event=>{
+      if(event.filename&&new URL(event.filename,location.href).pathname===scriptURL.pathname){
+        initializationError=event.error||Error(event.message);
+      }
+    };
+    window.addEventListener('error',capture);
+    function done(error){
+      window.removeEventListener('error',capture);
+      if(error)reject(error);else resolve();
+    }
+    script.onload=()=>done(window.EVAM_BOOT?.ready?null:initializationError||Error('Darba vide nav gatava.'));
+    script.onerror=()=>done(Error('Neizdevās ielādēt app.js.'));
+    document.body.appendChild(script);
+  });
+}
+
+async function enter(x){
+  if(x.version!==5)throw Error('Serverim nepieciešama E-VAM V5 versija. Sazinies ar administratoru.');
+  if(!x.ok||!x.course||!x.state||!x.user||!Array.isArray(x.users))throw Error(x.error||'Serveris neatgrieza nepieciešamos datus.');
+  const sessionToken=x.token||token;
+  if(!sessionToken)throw Error('Nav sesijas atslēgas.');
+  token=sessionToken;
+  try{sessionStorage.setItem(storageKey,token)}catch{}
+  showStartup('Ielādē darba vidi…');
+  window.EVAM_BOOT={course:x.course,state:x.state,rev:x.rev,user:x.user,users:x.users};
+  try{
+    await loadApplication();
+  }catch(error){
+    console.error('E-VAM darba vides inicializācija',error);
+    if(refreshRelease())return;
+    throw Error('Darba vidi neizdevās ielādēt (E-VAM '+release+'). Mēģini pārlādēt lapu.');
+  }finally{
+    delete window.EVAM_BOOT;
+  }
+  const url=new URL(location.href);
+  if(url.searchParams.has(refreshParameter)){
+    url.searchParams.delete(refreshParameter);
+    history.replaceState(null,'',url.href);
+  }
+  $('loginScreen').hidden=true;
+  $('appShell').hidden=false;
+}
+
 const views={login:['Pieslēgties','','Pieslēgties'],first:['Izveido savu paroli','Pirmā pieslēgšanās. Pirms piekļuves darba videi nomaini pagaidu paroli.','Saglabāt un pieslēgties'],change:['Mainīt paroli','Ievadi darba e-pastu, pašreizējo un jauno E-VAM paroli.','Mainīt paroli'],forgot:['Atjaunot paroli','Ievadi darba e-pastu. Uz reģistrēto adresi tiks nosūtīts vienreizējs kods.','Nosūtīt kodu'],recover:['Ievadi atjaunošanas kodu','Kods ir derīgs 15 minūtes. Pēc tam izveido jaunu paroli.','Atjaunot paroli']};
 function field(wrap,ids,on){$(wrap).hidden=!on;ids.forEach(id=>{$(id).required=on;$(id).disabled=!on||loading})}
 function display(){const v=views[mode];$('authTitle').textContent=v[0];$('authIntro').textContent=v[1];$('authIntro').hidden=mode==='login';$('loginSubmit').textContent=loading?'Notiek apstrāde…':v[2];$('loginSubmit').disabled=loading||!valid;

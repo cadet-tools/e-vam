@@ -1,6 +1,6 @@
 'use strict';
 (()=>{
-const release='5.1.11';
+const release='5.1.12';
 const refreshParameter='evam-refresh';
 
 function refreshRelease(){
@@ -27,6 +27,8 @@ const $=id=>document.getElementById(id), storageKey='evam-session-v3';
 const url=String(window.EVAM_CONFIG?.url||'').trim();
 const valid=/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url);
 let token='',challenge='',loading=false,mode='login',restoreController=null;
+window.EVAM_loginBusy=()=>!$('loginScreen').hidden&&(loading||
+  [...$('authForm').querySelectorAll('input:not(:disabled)')].some(input=>input.value));
 const message=(m,error=false)=>{$('loginMessage').textContent=m;$('loginMessage').classList.toggle('error',error)};
 const startup=$('startup');
 const startupMinimum=3000;

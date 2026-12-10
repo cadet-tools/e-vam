@@ -1,5 +1,5 @@
 'use strict';
-const evamAppRelease='5.1.11';
+const evamAppRelease='5.1.12';
 const evamPageRelease=document.querySelector('meta[name="evam-release"]')?.content;
 if(evamPageRelease!==evamAppRelease){
   const recovery=new URL(location.href);
@@ -185,6 +185,9 @@ document.addEventListener('focusout',()=>{
   if(renderPending)setTimeout(()=>{if(renderPending&&!editing())render()},200);
 });
 const editing=()=>$('modal').open||toolDialog.open||$('installGuide').open||$('profilePassword')?.open||document.activeElement?.matches('input,textarea,select');
+window.EVAM_hasUnsavedWork=()=>busy||queue.length>0||$('modal').open||toolDialog.open||$('profilePassword')?.open||
+  [...document.querySelectorAll('textarea[data-note]')].some(note=>note.value!==note.defaultValue);
+
 async function refresh(silent=false){if(!auth||busy||queue.length||reading||editing()||document.hidden||window.EVAM_network.offline())return;reading=true;if(!online)paintSync();try{const x=await api('read',{schema:5,rev});if(x.code==='AUTH'){window.EVAM_expire();return}if(!x.ok)throw Error(x.error);online=true;if(!busy&&!queue.length&&!editing()&&x.state&&x.rev>rev){confirmed=x.state;rev=x.rev;rebuild();safeRender()}else paintSync()}catch(e){online=false;paintSync();if(!silent)toast('Sinhronizācija neizdevās: '+e.message)}finally{reading=false;paintSync();if(queue.length)flush()}}
 function change(mut,msg){try{const draft=clone(S);mut(draft);const q=diff(S,draft);if(!q.length)return true;queue.push(q);S=draft;render();toast('Izmaiņas pieņemtas · gaida serveri');flush();return true}catch(e){toast(e.message);return false}}
 async function flush(){if(busy||reading||paused||!queue.length||window.EVAM_network.offline())return;busy=true;clearTimeout(retryTimer);let retry=false;try{let attempts=0;while(queue.length){const q=queue[0],draft=apply(confirmed,q,true);if(!draft){paused='Kolēģis ir mainījis to pašu informāciju. Pārskati datus; nesaglabātās izmaiņas netiks pārrakstītas automātiski.';break}delete draft.log;delete draft.meta;const x=await api('save',{schema:5,rev,state:draft});if(x.code==='AUTH'){paused='Sesija beigusies. Nepieciešama atkārtota pieslēgšanās. Pirms aizvēršanas pieraksti nesaglabātās izmaiņas.';break}if(x.code==='BUSY')throw Error(x.error);if(x.conflict){confirmed=x.state;rev=x.rev;rebuild();if(++attempts>=5){paused='Vienlaikus notiek citas izmaiņas. Mēģini vēlreiz.';break}continue}if(!x.ok){paused=x.error||'Serveris noraidīja izmaiņas.';break}confirmed=x.state;rev=x.rev;queue.shift();rebuild();online=true;attempts=0;}if(!queue.length)toast('Saglabāts visiem instruktoriem')}catch(e){online=false;retry=true;paused='Savienojums neizdevās. Automātiski mēģinās vēlreiz.'}finally{busy=false;safeRender();if(retry)retryTimer=setTimeout(()=>{if(paused.startsWith('Savienojums')){paused='';paintSync();flush()}},5000)}}
@@ -318,6 +321,10 @@ function settings(){
     <section class="panel install-settings">
       <div><h2>E-VAM lietotne</h2><p>Pievieno sākuma ekrānam vai lietotņu izvēlnei.</p></div>
       <button type="button" class="ghost" data-install-instructions>Instalēšanas instrukcija</button>
+    </section>
+    <section class="panel install-settings">
+      <div><h2>Atjauninājumi</h2><p id="updateCheckStatus" role="status"></p></div>
+      <button type="button" class="ghost" data-check-updates>Pārbaudīt atjauninājumus</button>
     </section>
   </div>`;
 }

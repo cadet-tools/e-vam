@@ -1714,19 +1714,6 @@ body:has(.startup-screen:not([hidden])) > :is(#loginScreen, #appShell) {
   }
 }
 
-.topics-workspace .record-group,
-.topics-workspace .record-card,
-.personal-topics-panel,
-.personal-topic-group,
-.personal-topic-card {
-  border: 1px solid color-mix(in srgb, var(--border) 74%, var(--muted));
-}
-
-.topics-workspace .record-group[open] > .fold-summary {
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--border);
-}
-
 .personal-topics-panel {
   margin-top: 16px;
 }

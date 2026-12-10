@@ -1,6 +1,6 @@
 'use strict';
 (()=>{
-const release='5.1.12';
+const release='5.1.13';
 const refreshParameter='evam-refresh';
 
 function refreshRelease(){
@@ -26,7 +26,7 @@ if(document.querySelector('meta[name="evam-release"]')?.content!==release){
 const $=id=>document.getElementById(id), storageKey='evam-session-v3';
 const url=String(window.EVAM_CONFIG?.url||'').trim();
 const valid=/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url);
-let token='',challenge='',loading=false,mode='login',restoreController=null;
+let token='',challenge='',loading=false,mode='login',restoreController=null,restoreAfterReconnect=false;
 window.EVAM_loginBusy=()=>!$('loginScreen').hidden&&(loading||
   [...$('authForm').querySelectorAll('input:not(:disabled)')].some(input=>input.value));
 const message=(m,error=false)=>{$('loginMessage').textContent=m;$('loginMessage').classList.toggle('error',error)};
@@ -142,6 +142,7 @@ function finishRestore(){
 }
 
 $('cancelRestore').onclick=$('cancelStartupRestore').onclick=()=>{
+  restoreAfterReconnect=false;
   restoreController?.abort();
   erase();
   message('Ievadi e-pastu un paroli.');
@@ -150,6 +151,7 @@ $('cancelRestore').onclick=$('cancelStartupRestore').onclick=()=>{
 };
 
 async function restoreSession(){
+  restoreAfterReconnect=false;
   display();
   try{
     const savedNotice=sessionStorage.getItem(loginNoticeKey);
@@ -192,11 +194,15 @@ async function restoreSession(){
   }catch(error){
     if(restoreController!==controller)return;
     token='';
-    message('Pieslēdzies vēlreiz. '+error.message,true);
+    restoreAfterReconnect=window.EVAM_network.offline();
+    message(restoreAfterReconnect?'Esat bezsaistē. Sesiju atjaunosim, kad būs pieejams internets.':'Pieslēdzies vēlreiz. '+error.message,true);
   }finally{
     clearTimeout(slow);
     if(restoreController===controller)finishRestore();
   }
 }
+window.EVAM_network.subscribe(offline=>{
+  if(!offline&&restoreAfterReconnect&&mode==='login'&&!window.EVAM_loginBusy())restoreSession();
+});
 restoreSession();
 })();

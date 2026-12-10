@@ -1,5 +1,5 @@
 'use strict';
-const evamAppRelease='5.1.12';
+const evamAppRelease='5.1.13';
 const evamPageRelease=document.querySelector('meta[name="evam-release"]')?.content;
 if(evamPageRelease!==evamAppRelease){
   const recovery=new URL(location.href);
@@ -156,6 +156,35 @@ function modal(title,body){$('modalTitle').textContent=title;$('modalBody').inne
 function closeModal(){if($('modal').open)$('modal').close()}
 async function api(action,extra={}){return window.EVAM_request(action,extra)}
 let confirmed=JSON.parse(JSON.stringify(S)),queue=[],paused='',retryTimer=null;
+const queuePrefix='evam-pending-v1:'+encodeURIComponent(endpoint)+':'+encodeURIComponent(auth.id||auth.email)+':';
+const storageError='Neizdevās piekļūt šīs ierīces izmaiņu krātuvei.';
+const concurrentEdit='Kolēģis ir mainījis to pašu informāciju. Pārskati datus; nesaglabātās izmaiņas netiks pārrakstītas automātiski.';
+let lastOrder=0;
+
+function readQueue(){
+  const entries=[];
+  for(let i=0;i<localStorage.length;i++){
+    const key=localStorage.key(i);
+    if(!key?.startsWith(queuePrefix))continue;
+    const value=localStorage.getItem(key);
+    if(value===null)continue;
+    const entry=JSON.parse(value);
+    if(!entry||key!==queuePrefix+entry.id||!Number.isFinite(entry.order)||!Array.isArray(entry.changes))throw Error(storageError);
+    entries.push(entry);
+  }
+  entries.sort((a,b)=>a.order-b.order||a.id.localeCompare(b.id));
+  lastOrder=Math.max(lastOrder,entries.at(-1)?.order||0);
+  return entries;
+}
+
+function removeQueued(id){
+  localStorage.removeItem(queuePrefix+id);
+}
+
+function withQueueLock(task){
+  return navigator.locks?.request(queuePrefix,task)??task();
+}
+
 const clone=x=>JSON.parse(JSON.stringify(x));
 const norm=v=>Array.isArray(v)?v.map(norm):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,norm(v[k])])):v;
 const eq=(a,b)=>JSON.stringify(norm(a))===JSON.stringify(norm(b));
@@ -170,8 +199,48 @@ function paintSync(){
   $('mobileConnectionLine').dataset.connection=status;
   el.textContent=offline?'Bezsaistē':paused?'Nav apstiprināts':queue.length?('Gaida sinhronizāciju ('+queue.length+')'):!online?(reading?'Savienojas…':'Serveris nav sasniedzams'):'Sinhronizēts';
   el.classList.toggle('online',status==='online');
-  const b=$('banner');b.innerHTML=paused?`<div class="notice sync-notice"><b>Izmaiņas vēl nav saglabātas serverī.</b> ${E(paused)}<div class="actions"><button id="retrySync">Mēģināt vēlreiz</button><button class="ghost" id="discardSync">Atmest nesaglabātās izmaiņas</button></div></div>`:queue.length?'<div class="notice sync-notice">Izmaiņas redzamas šajā ierīcē. Tās tiek nosūtītas serverim; vari turpināt darbu.</div>':(!online||offline)?'<div class="notice">Nav savienojuma. Vari turpināt darbu; izmaiņas tiks nosūtītas pēc savienojuma atjaunošanās.</div>':'';if($('retrySync'))$('retrySync').onclick=()=>{paused='';paintSync();flush()};if($('discardSync'))$('discardSync').onclick=async()=>{if(busy||!await confirmRemoval('Atmest izmaiņas?','Nesaglabātās izmaiņas tiks atmestas.')||busy)return;queue=[];paused='';S=clone(confirmed);render();await refresh()}}
-function rebuild(){S=queue.reduce((d,q)=>apply(d,q),clone(confirmed));}
+  const banner=$('banner');
+  banner.innerHTML=paused?`<div class="notice sync-notice"><b>Izmaiņas vēl nav apstiprinātas serverī.</b> ${E(paused)}
+    <div class="actions"><button id="retrySync">Mēģināt vēlreiz</button>
+    ${queue.length?'<button class="ghost" id="discardSync">Atmest nesaglabātās izmaiņas</button>':''}</div></div>`
+    :queue.length?'<div class="notice sync-notice">Izmaiņas saglabātas šajā ierīcē. Tās tiks nosūtītas, kad E-VAM būs atvērta un pieejams internets.</div>'
+    :(!online||offline)?'<div class="notice">Nav savienojuma. Vari turpināt darbu šajā ierīcē.</div>':'';
+  if($('retrySync'))$('retrySync').onclick=()=>{
+    paused='';
+    if(!syncQueue())return;
+    if(queue.length)flush();else {paintSync();refresh(true)}
+  };
+  if($('discardSync'))$('discardSync').onclick=async()=>{
+    if(busy)return;
+    const discardIds=queue.map(entry=>entry.id);
+    if(!await confirmRemoval('Atmest izmaiņas?','Serverī vēl nesaglabātās izmaiņas tiks atmestas.')||busy)return;
+    try{
+      await withQueueLock(()=>{
+        for(const id of discardIds)removeQueued(id);
+      });
+      paused='';
+      if(syncQueue()){
+        safeRender();
+        if(queue.length)flush();else refresh();
+      }
+    }catch{
+      paused=storageError;
+      paintSync();
+    }
+  };
+}
+function rebuild(){S=queue.reduce((d,entry)=>apply(d,entry.changes),clone(confirmed));}
+function syncQueue(){
+  try{
+    queue=readQueue();
+    rebuild();
+    return true;
+  }catch{
+    paused=storageError;
+    paintSync();
+    return false;
+  }
+}
 let renderPending=false;
 function safeRender(){
   if(editing()){
@@ -185,19 +254,116 @@ document.addEventListener('focusout',()=>{
   if(renderPending)setTimeout(()=>{if(renderPending&&!editing())render()},200);
 });
 const editing=()=>$('modal').open||toolDialog.open||$('installGuide').open||$('profilePassword')?.open||document.activeElement?.matches('input,textarea,select');
-window.EVAM_hasUnsavedWork=()=>busy||queue.length>0||$('modal').open||toolDialog.open||$('profilePassword')?.open||
+window.EVAM_hasUnsavedWork=()=>busy||$('modal').open||toolDialog.open||$('profilePassword')?.open||
   [...document.querySelectorAll('textarea[data-note]')].some(note=>note.value!==note.defaultValue);
 
 async function refresh(silent=false){if(!auth||busy||queue.length||reading||editing()||document.hidden||window.EVAM_network.offline())return;reading=true;if(!online)paintSync();try{const x=await api('read',{schema:5,rev});if(x.code==='AUTH'){window.EVAM_expire();return}if(!x.ok)throw Error(x.error);online=true;if(!busy&&!queue.length&&!editing()&&x.state&&x.rev>rev){confirmed=x.state;rev=x.rev;rebuild();safeRender()}else paintSync()}catch(e){online=false;paintSync();if(!silent)toast('Sinhronizācija neizdevās: '+e.message)}finally{reading=false;paintSync();if(queue.length)flush()}}
-function change(mut,msg){try{const draft=clone(S);mut(draft);const q=diff(S,draft);if(!q.length)return true;queue.push(q);S=draft;render();toast('Izmaiņas pieņemtas · gaida serveri');flush();return true}catch(e){toast(e.message);return false}}
-async function flush(){if(busy||reading||paused||!queue.length||window.EVAM_network.offline())return;busy=true;clearTimeout(retryTimer);let retry=false;try{let attempts=0;while(queue.length){const q=queue[0],draft=apply(confirmed,q,true);if(!draft){paused='Kolēģis ir mainījis to pašu informāciju. Pārskati datus; nesaglabātās izmaiņas netiks pārrakstītas automātiski.';break}delete draft.log;delete draft.meta;const x=await api('save',{schema:5,rev,state:draft});if(x.code==='AUTH'){paused='Sesija beigusies. Nepieciešama atkārtota pieslēgšanās. Pirms aizvēršanas pieraksti nesaglabātās izmaiņas.';break}if(x.code==='BUSY')throw Error(x.error);if(x.conflict){confirmed=x.state;rev=x.rev;rebuild();if(++attempts>=5){paused='Vienlaikus notiek citas izmaiņas. Mēģini vēlreiz.';break}continue}if(!x.ok){paused=x.error||'Serveris noraidīja izmaiņas.';break}confirmed=x.state;rev=x.rev;queue.shift();rebuild();online=true;attempts=0;}if(!queue.length)toast('Saglabāts visiem instruktoriem')}catch(e){online=false;retry=true;paused='Savienojums neizdevās. Automātiski mēģinās vēlreiz.'}finally{busy=false;safeRender();if(retry)retryTimer=setTimeout(()=>{if(paused.startsWith('Savienojums')){paused='';paintSync();flush()}},5000)}}
-window.addEventListener('beforeunload',e=>{if(queue.length){e.preventDefault();e.returnValue=''}});window.EVAM_network.subscribe(offline=>{
+function change(mut,msg){
+  try{
+    const draft=clone(S);
+    mut(draft);
+    const changes=diff(S,draft);
+    if(!changes.length)return true;
+    const entry={id:uid(),order:Math.max(Date.now(),lastOrder+1),changes};
+    try{localStorage.setItem(queuePrefix+entry.id,JSON.stringify(entry))}
+    catch{throw Error('Izmaiņas šajā ierīcē neizdevās saglabāt. Pārbaudi pārlūka krātuvi un mēģini vēlreiz.')}
+    lastOrder=entry.order;
+    queue.push(entry);
+    S=draft;
+    render();
+    toast('Saglabāts šajā ierīcē · gaida serveri');
+    flush();
+    return true;
+  }catch(error){toast(error.message);return false}
+}
+
+async function flush(){
+  if(busy||reading||paused||!queue.length||window.EVAM_network.offline())return;
+  busy=true;
+  clearTimeout(retryTimer);
+  let retry=false;
+  try{
+    await withQueueLock(async()=>{
+      if(!syncQueue())return;
+      let attempts=0,checkedServer=false;
+      while(queue.length&&!window.EVAM_network.offline()){
+        const {id,changes}=queue[0];
+        let draft=apply(confirmed,changes,true);
+        if(!draft&&!checkedServer){
+          const latest=await api('read',{schema:5,rev});
+          if(latest.code==='AUTH'){window.EVAM_expire();return}
+          if(!latest.ok)throw Error(latest.error);
+          if(latest.state&&latest.rev>=rev){confirmed=latest.state;rev=latest.rev}
+          checkedServer=true;
+          draft=apply(confirmed,changes,true);
+        }
+        if(!draft){
+          paused=concurrentEdit;
+          break;
+        }
+        if(!eq(draft,confirmed)){
+          delete draft.log;
+          delete draft.meta;
+          const result=await api('save',{schema:5,rev,state:draft});
+          if(result.code==='AUTH'){window.EVAM_expire();return}
+          if(result.code==='BUSY')throw Error(result.error);
+          if(result.conflict){
+            confirmed=result.state;
+            rev=result.rev;
+            rebuild();
+            if(++attempts>=5){paused='Vienlaikus notiek citas izmaiņas. Mēģini vēlreiz.';break}
+            continue;
+          }
+          if(!result.ok){paused=result.error||'Serveris noraidīja izmaiņas.';break}
+          confirmed=result.state;
+          rev=result.rev;
+        }
+        try{removeQueued(id)}
+        catch{paused=storageError;break}
+        if(!syncQueue())break;
+        online=true;
+        attempts=0;
+        checkedServer=false;
+      }
+    });
+    if(!queue.length&&!paused)toast('Saglabāts visiem instruktoriem');
+  }catch{
+    online=false;
+    retry=true;
+    paused='Savienojums neizdevās. Automātiski mēģinās vēlreiz.';
+  }finally{
+    busy=false;
+    safeRender();
+    if(retry)retryTimer=setTimeout(()=>{
+      if(paused.startsWith('Savienojums')){
+        paused='';
+        paintSync();
+        flush();
+      }
+    },5000);
+  }
+}
+
+window.addEventListener('beforeunload',event=>{
+  if([...document.querySelectorAll('textarea[data-note]')].some(note=>note.value!==note.defaultValue)){
+    event.preventDefault();
+    event.returnValue='';
+  }
+});
+window.addEventListener('storage',event=>{
+  if(event.key!==null&&!event.key.startsWith(queuePrefix))return;
+  if(busy||!syncQueue())return;
+  safeRender();
+  if(queue.length)flush();else refresh(true);
+});
+window.EVAM_network.subscribe(offline=>{
   if(offline){
     online=false;
     paintSync();
     return;
   }
   if(paused.startsWith('Savienojums'))paused='';
+  if(!syncQueue())return;
   paintSync();
   if(queue.length)flush();else refresh(true);
 });
@@ -581,6 +747,6 @@ function bind(){document.querySelectorAll('[data-task-schedule]').forEach(button
   const control=$(focusId);
   (control.disabled?$('fm').nextElementSibling:focusId==='fm'?control.nextElementSibling:control).focus({preventScroll:true});
 };if($('fm'))$('fm').onchange=e=>goMonth(e.target.value,'fm');if($('prevMonth'))$('prevMonth').onclick=()=>goMonth(C.months[C.months.indexOf(filterMonth)-1],'prevMonth');if($('nextMonth'))$('nextMonth').onclick=()=>goMonth(C.months[C.months.indexOf(filterMonth)+1],'nextMonth');for(const [id,set] of [['fb',v=>filterBlock=v],['recordBlock',v=>{recordBlock=v;filterTopic=''}],['fp',v=>filterPerson=v],['fk',v=>filterKind=v],['cm',v=>calendarMonth=v],['cp',v=>calendarPerson=v],['pm',v=>personalMonth=v],['ft',v=>{filterTopic=v;recordBlock=''}]])if($(id))$(id).onchange=e=>{set(e.target.value);render()};if($('recordSearch'))$('recordSearch').onsubmit=e=>{e.preventDefault();query=$('search').value.trim();render()};if($('csv'))$('csv').onclick=exportCSV;document.querySelectorAll('[data-profile-schedule]').forEach(e=>e.onclick=()=>openProfileSchedule(e.dataset.profileSchedule));document.querySelectorAll('[data-topic-records]').forEach(e=>e.onclick=()=>showTopicRecords(e.dataset.topicRecords));document.querySelectorAll('[data-topic]').forEach(e=>e.onclick=()=>editTopic(e.dataset.block,e.dataset.topic));document.querySelectorAll('[data-owner]').forEach(e=>e.onchange=()=>{let b=e.dataset.owner,v=e.value;change(d=>{if(v)d.owners[b]=v;else delete d.owners[b]},`${b}. bloks — ${v||'atbildīgais noņemts'}`)});document.querySelectorAll('[data-save-note]').forEach(e=>e.onclick=async()=>{let b=e.dataset.saveNote,v=document.querySelector(`[data-note="${b}"]`).value;if(!v.trim()&&S.blockNotes[b]&&!await confirmRemoval('Dzēst piezīmi?',C.blocks[b].name))return;change(d=>{if(v.trim())d.blockNotes[b]=v;else delete d.blockNotes[b]},`${b}. bloka piezīme aktualizēta`)});document.querySelectorAll('[data-edit]').forEach(e=>e.onclick=()=>edit(Number(e.dataset.edit)));document.querySelectorAll('[data-slot]').forEach(e=>e.onclick=()=>editSlot(e.dataset.slot));document.querySelectorAll('[data-swap]').forEach(e=>e.onclick=()=>swap(e.dataset.swap))}
-render();window.EVAM_BOOT.ready=true;setInterval(()=>refresh(true),30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh(true)});window.addEventListener('focus',()=>refresh(true));
+syncQueue();render();window.EVAM_BOOT.ready=true;setTimeout(()=>{if(queue.length)flush()},0);setInterval(()=>{if(queue.length)flush();else refresh(true)},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh(true)});window.addEventListener('focus',()=>refresh(true));
 
 }

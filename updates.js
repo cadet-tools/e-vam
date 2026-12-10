@@ -7,6 +7,7 @@
   const current=document.querySelector('meta[name="evam-release"]')?.content;
   let newerVersion='';
   let lastCheck=0;
+  let dismissedVersion='';
   let checking;
 
   function report(message){
@@ -14,14 +15,33 @@
     if(status)status.textContent=message;
   }
 
+  function offer(){
+    if(!newerVersion||dismissedVersion===newerVersion||banner.open||
+      !document.getElementById('startup').hidden||document.querySelector('dialog[open]')||window.EVAM_loginBusy?.())return;
+    blocker.textContent='';
+    banner.showModal();
+  }
+
+  function postpone(){
+    dismissedVersion=newerVersion;
+    banner.close();
+  }
+  document.getElementById('laterUpdate').onclick=postpone;
+  banner.addEventListener('cancel',event=>{
+    event.preventDefault();
+    postpone();
+  });
+  document.addEventListener('close',event=>{if(event.target!==banner)offer()},true);
+  document.addEventListener('evam-session-ready',offer);
+
   function check(manual=false){
-    if(manual)report('Pārbauda atjauninājumus…');
+    if(manual){dismissedVersion='';report('Pārbauda atjauninājumus…')}
     if(window.EVAM_network.offline()){
       if(manual)report('Pārbaudei vajadzīgs interneta savienojums.');
       return;
     }
     if(!checking){
-      if(!manual&&Date.now()-lastCheck<5000)return;
+      if(!manual&&Date.now()-lastCheck<5000){offer();return}
       lastCheck=Date.now();
       const url=new URL('version.json',location.href);
       url.searchParams.set('check',String(lastCheck));
@@ -36,7 +56,7 @@
           if(typeof version!=='string'||!/^\d+\.\d+\.\d+$/.test(version))throw Error('Nederīgs versijas numurs.');
           newerVersion=version.localeCompare(current,'en',{numeric:true})>0?version:'';
           if(newerVersion)label.textContent='Pieejama E-VAM '+newerVersion;
-          banner.hidden=!newerVersion;
+          if(newerVersion)offer();else if(banner.open)banner.close();
           return newerVersion;
         })
         .finally(()=>{

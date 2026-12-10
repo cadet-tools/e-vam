@@ -1578,12 +1578,13 @@ body:has(.startup-screen:not([hidden])) > :is(#loginScreen, #appShell) {
   .mobile-connection-line {
     display: block;
     grid-column: 1 / -1;
-    height: 2px;
+    height: 1px;
     background: color-mix(in srgb, var(--connection-color) 45%, var(--border));
   }
 
   .mobile-connection-line::after {
     bottom: 0;
+    height: 1px;
   }
 
   header.connection-header {

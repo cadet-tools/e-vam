@@ -1,5 +1,5 @@
 'use strict';
-const evamAppRelease='5.1.9';
+const evamAppRelease='5.1.10';
 const evamPageRelease=document.querySelector('meta[name="evam-release"]')?.content;
 if(evamPageRelease!==evamAppRelease){
   const recovery=new URL(location.href);

@@ -1,5 +1,5 @@
 'use strict';
-const evamAppRelease='5.1.30';
+const evamAppRelease='5.1.32';
 const evamPageRelease=document.querySelector('meta[name="evam-release"]')?.content;
 if(evamPageRelease!==evamAppRelease){
   const recovery=new URL(location.href);
@@ -56,8 +56,19 @@ function bindAllInstructors(form,className){
 }
 const instructorChips=ps=>ps.length?`<div class="personchips">${ps.map(n=>`<span class="personchip">${E(n)}</span>`).join('')}</div>`:'<small class="unassigned">Instruktors nav noteikts</small>';
 const effective=s=>s.external||s.person;
-const recLinks=r=>recordLinks(recs(r));
-const recordLinks=(items,editable=false)=>items.map((a,i)=>`<div class="recordlink"><div class="grow"><b>${E(a.title)}</b><small>Nodarbību vadīja: ${E(a.people.join(', ')||'nav norādīts')}</small>${a.topics?.length?`<small>Apakštēmas: ${E(a.topics.join(', '))}</small>`:''}${a.review?'<small>Jāpārbauda apakštēmu piesaiste</small>':''}</div>${editable||safeLink(a.url)?`<div class="record-actions">${safeLink(a.url)?`<a class="button ghost recording-link" href="${E(a.url)}" target="_blank" rel="noopener noreferrer" aria-label="Atvērt ierakstu ${i+1}: ${E(a.title)}">▶ Atvērt ↗</a>`:''}${editable?`<button class="ghost" data-record-edit="${E(a.id)}" aria-label="Labot ierakstu: ${E(a.title)}">Labot</button>`:''}</div>`:''}</div>`).join('');
+const recLinks=r=>recordLinks(recs(r),{removable:true});
+function recordLinks(items,{editable=false,removable=false}={}){
+  return items.map((record,index)=>{
+    const open=safeLink(record.url)?`<a class="button ghost recording-link" href="${E(record.url)}" target="_blank" rel="noopener noreferrer" aria-label="Atvērt ierakstu ${index+1}: ${E(record.title)}">▶ Atvērt ↗</a>`:'';
+    const edit=editable?`<button type="button" class="ghost" data-record-edit="${E(record.id)}" aria-label="Labot ierakstu: ${E(record.title)}">Labot</button>`:'';
+    const remove=removable?`<button type="button" class="ghost" data-record-delete="${E(record.id)}" aria-label="Dzēst ierakstu: ${E(record.title)}">Dzēst</button>`:'';
+    return `<div class="recordlink"><div class="grow"><b>${E(record.title)}</b>
+      <small>Nodarbību vadīja: ${E(record.people.join(', ')||'nav norādīts')}</small>
+      ${record.topics?.length?`<small>Apakštēmas: ${E(record.topics.join(', '))}</small>`:''}
+      ${record.review?'<small>Jāpārbauda apakštēmu piesaiste</small>':''}</div>
+      ${open||edit||remove?`<div class="record-actions">${open}${edit}${remove}</div>`:''}</div>`;
+  }).join('');
+}
 const status=r=>S.lessons[r.id]?.status||'Nav sākts';
 const isDone=r=>['Ieraksts gatavs','Pabeigts'].includes(status(r));
 const opts=(items,v,placeholder='')=>`${placeholder?`<option value="">${E(placeholder)}</option>`:''}${items.map(x=>{let [val,txt]=Array.isArray(x)?x:[x,x];return `<option value="${E(val)}" ${String(v)===String(val)?'selected':''}>${E(txt)}</option>`}).join('')}`;
@@ -867,7 +878,7 @@ function topicWorkRow(t,entries){
       <label class="field">Temata gatavība<select data-topic-state="${E(t.id)}">${opts(STATES,tStatus(t.id))}</select></label>
       <button class="primary" data-new-record="${E(t.id)}">＋ Pievienot ierakstu</button>
     </div>
-    ${entries.length?`<div class="record-links"><b>Ieraksti (${entries.length})</b>${recordLinks(entries,true)}</div>`:''}
+    ${entries.length?`<div class="record-links"><b>Ieraksti (${entries.length})</b>${recordLinks(entries,{editable:true})}</div>`:''}
     ${updated('topic:'+t.id)}${updated('topicState:'+t.id)}
   </article>`;
 }
@@ -995,10 +1006,36 @@ function editRecord(id='',topics=[]){
     if(saved)closeModal();
   };
   if($('deleteRecord'))$('deleteRecord').onclick=async()=>{
-    if(await confirmRemoval('Dzēst ierakstu?',a.title+' tiks noņemts no visām saistītajām apakštēmām.')&&
-      await change(d=>{delete d.recordLibrary[id]}))closeModal();
+    if(await removeRecord(id))closeModal();
   };
 }
+
+async function removeRecord(id){
+  const record=Object.hasOwn(S.recordLibrary,id)?S.recordLibrary[id]:null;
+  if(!record)return false;
+  const approved=await confirmRemoval('Dzēst ierakstu?',`“${record.title}” tiks noņemts no E-VAM un visām saistītajām stundām un apakštēmām. Video Moodle paliks pieejams.`);
+  return approved&&change(d=>{
+    const current=d.recordLibrary[id];
+    if(!current)return;
+    if(!eq(record,current))throw Error('Ieraksts ir mainījies. Atver to vēlreiz.');
+    delete d.recordLibrary[id];
+  });
+}
+document.addEventListener('click',async event=>{
+  const button=event.target.closest('button[data-record-delete]');
+  if(!button)return;
+  const card=button.closest('.recordlink');
+  const list=card.closest('#modalBody .record-links');
+  if(!await removeRecord(button.dataset.recordDelete))return;
+  if(list?.isConnected){
+    const focusTarget=card.nextElementSibling?.querySelector('[data-record-delete]')||
+      card.previousElementSibling?.querySelector('[data-record-delete]')||
+      $('editForm')?.querySelector('button[type="submit"],button:not([type])');
+    card.remove();
+    if(!list.children.length)list.remove();
+    focusTarget?.focus({preventScroll:true});
+  }
+});
 function openPlannedSlot(){
   const now=rigaNow();
   const distance=slot=>slot.date?Math.abs(Date.parse(slot.date+'Z')-Date.parse(now+'Z')):Infinity;
